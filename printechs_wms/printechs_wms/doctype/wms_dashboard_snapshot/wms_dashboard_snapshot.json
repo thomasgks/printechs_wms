@@ -1,0 +1,125 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "autoname": "field:warehouse",
+ "creation": "2026-10-05 12:00:00.000000",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "warehouse",
+  "company",
+  "column_break_sync",
+  "as_of_utc",
+  "display_timezone",
+  "wms_server_id",
+  "event_sequence",
+  "replication_lag_seconds",
+  "last_wms_push_at",
+  "section_payload",
+  "payload_json",
+  "payload_version"
+ ],
+ "fields": [
+  {
+   "fieldname": "warehouse",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Warehouse",
+   "options": "Warehouse",
+   "reqd": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "company",
+   "fieldtype": "Link",
+   "label": "Company",
+   "options": "Company"
+  },
+  {
+   "fieldname": "column_break_sync",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "as_of_utc",
+   "fieldtype": "Datetime",
+   "in_list_view": 1,
+   "label": "As Of (UTC)"
+  },
+  {
+   "default": "Asia/Riyadh",
+   "fieldname": "display_timezone",
+   "fieldtype": "Data",
+   "label": "Display Timezone"
+  },
+  {
+   "fieldname": "wms_server_id",
+   "fieldtype": "Data",
+   "label": "WMS Server ID"
+  },
+  {
+   "default": "0",
+   "fieldname": "event_sequence",
+   "fieldtype": "Int",
+   "label": "Event Sequence"
+  },
+  {
+   "default": "0",
+   "fieldname": "replication_lag_seconds",
+   "fieldtype": "Int",
+   "label": "Replication Lag (seconds)"
+  },
+  {
+   "fieldname": "last_wms_push_at",
+   "fieldtype": "Datetime",
+   "in_list_view": 1,
+   "label": "Last WMS Push At"
+  },
+  {
+   "fieldname": "section_payload",
+   "fieldtype": "Section Break",
+   "label": "Dashboard Payload"
+  },
+  {
+   "fieldname": "payload_json",
+   "fieldtype": "Long Text",
+   "label": "Payload JSON"
+  },
+  {
+   "default": "1",
+   "fieldname": "payload_version",
+   "fieldtype": "Int",
+   "label": "Payload Version"
+  }
+ ],
+ "index_web_pages_for_search": 1,
+ "links": [],
+ "modified": "2026-10-05 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Printechs WMS",
+ "name": "WMS Dashboard Snapshot",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "read": 1,
+   "report": 1,
+   "role": "Stock Manager"
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 1
+}

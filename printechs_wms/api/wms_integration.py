@@ -9,7 +9,9 @@ from frappe import _
 # -------------------------
 
 def _get_settings():
-    return frappe.get_single("WMS Integration Settings")
+    from printechs_wms.api.wms_integration_settings_util import get_wms_integration_settings
+
+    return get_wms_integration_settings()
 
 
 def _get_payload():

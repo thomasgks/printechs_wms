@@ -1,0 +1,159 @@
+{
+ "app": "printechs_wms",
+ "charts": [],
+ "content": "[{\"id\": \"Opq7Y-W_uB\", \"type\": \"header\", \"data\": {\"text\": \"<span class=\\\"h4\\\">Printechs WMS</span>\", \"col\": 12}}, {\"id\": \"wms-sc-cb5o7r5jnq\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"cb5o7r5jnq\", \"col\": 3}}, {\"id\": \"wms-sc-cb5frehr6c\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"cb5frehr6c\", \"col\": 3}}, {\"id\": \"wms-sc-cb5nosq664\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"cb5nosq664\", \"col\": 3}}, {\"id\": \"wms-sc-cb57pp7sle\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"cb57pp7sle\", \"col\": 3}}, {\"id\": \"wms-sc-cb51p6ifm1\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"cb51p6ifm1\", \"col\": 3}}, {\"id\": \"wms-sc-cb5vhnu7in\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"cb5vhnu7in\", \"col\": 3}}, {\"id\": \"wms-sc-cb5tuksndb\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"cb5tuksndb\", \"col\": 3}}, {\"id\": \"wms-sc-cb5jdlgare\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"cb5jdlgare\", \"col\": 3}}, {\"id\": \"wms-sc-cb5jtlgdmq\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"cb5jtlgdmq\", \"col\": 3}}, {\"id\": \"wms-sc-cb5ffier68\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"cb5ffier68\", \"col\": 3}}, {\"id\": \"wms-sc-cb5e1170e4\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"cb5e1170e4\", \"col\": 3}}, {\"id\": \"wms-sc-cb50j4pjh1\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"cb50j4pjh1\", \"col\": 3}}, {\"id\": \"wms-sc-cb507op5en\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"cb507op5en\", \"col\": 3}}, {\"id\": \"wms-sc-cb50orndfb\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"cb50orndfb\", \"col\": 3}}, {\"id\": \"wms-sc-cb5bbbuhr1\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"cb5bbbuhr1\", \"col\": 3}}, {\"id\": \"wms-sc-cb5inrg06d\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"cb5inrg06d\", \"col\": 3}}, {\"id\": \"wms-sc-f41j0tbfub\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"f41j0tbfub\", \"col\": 3}}]",
+ "creation": "2026-10-05 19:32:58.834140",
+ "custom_blocks": [],
+ "docstatus": 0,
+ "doctype": "Workspace",
+ "for_user": "Administrator",
+ "hide_custom": 0,
+ "icon": "",
+ "idx": 0,
+ "indicator_color": "darkgrey",
+ "is_hidden": 0,
+ "label": "Printechs WMS",
+ "links": [],
+ "modified": "2026-10-05 19:42:42.487428",
+ "modified_by": "Administrator",
+ "module": "Printechs WMS",
+ "name": "Printechs WMS",
+ "number_cards": [],
+ "owner": "Administrator",
+ "parent_page": "",
+ "public": 1,
+ "quick_lists": [],
+ "roles": [],
+ "sequence_id": 1.0,
+ "shortcuts": [
+  {
+   "color": "Grey",
+   "doc_view": "List",
+   "label": "Stock Balance Report",
+   "link_to": "WMS Stock Balance Report",
+   "report_ref_doctype": "WMS Stock Balance",
+   "type": "Report"
+  },
+  {
+   "color": "Grey",
+   "doc_view": "List",
+   "label": "Stock Movement Report",
+   "link_to": "WMS Stock Movement Report",
+   "report_ref_doctype": "WMS Stock Ledger Entry",
+   "type": "Report"
+  },
+  {
+   "color": "Grey",
+   "doc_view": "List",
+   "label": "WMS Relocation",
+   "link_to": "WMS Relocation Session",
+   "type": "DocType"
+  },
+  {
+   "color": "Grey",
+   "doc_view": "List",
+   "label": "Stock Ledger Report",
+   "link_to": "WMS Stock Ledger Entry",
+   "report_ref_doctype": "WMS Stock Ledger Entry",
+   "type": "Report"
+  },
+  {
+   "color": "Grey",
+   "doc_view": "List",
+   "label": "Wms Cycle Count Batch",
+   "link_to": "WMS Cycle Count Batch",
+   "type": "DocType"
+  },
+  {
+   "color": "Grey",
+   "doc_view": "List",
+   "label": "Transfer Order",
+   "link_to": "WMS Transfer Order",
+   "type": "DocType"
+  },
+  {
+   "color": "Grey",
+   "doc_view": "List",
+   "label": "Stock Ledger",
+   "link_to": "WMS Stock Ledger Entry",
+   "type": "DocType"
+  },
+  {
+   "color": "Grey",
+   "doc_view": "List",
+   "label": "Cycle Count Task",
+   "link_to": "WMS Cycle Count Task",
+   "type": "DocType"
+  },
+  {
+   "color": "Grey",
+   "doc_view": "List",
+   "label": "WMS ASN",
+   "link_to": "WMS ASN",
+   "type": "DocType"
+  },
+  {
+   "color": "Grey",
+   "doc_view": "List",
+   "label": "Event LOG",
+   "link_to": "WMS Integration Event Log",
+   "type": "DocType"
+  },
+  {
+   "color": "Grey",
+   "doc_view": "List",
+   "label": "Bin Location",
+   "link_to": "WMS Bin Location",
+   "type": "DocType"
+  },
+  {
+   "color": "Grey",
+   "doc_view": "List",
+   "label": "Warehouse",
+   "link_to": "WMS Warehouse Map",
+   "type": "DocType"
+  },
+  {
+   "color": "Blue",
+   "doc_view": "",
+   "icon": "dashboard",
+   "label": "WMS Management Dashboard",
+   "link_to": "wms-management-dashboard",
+   "type": "Page"
+  },
+  {
+   "color": "Grey",
+   "doc_view": "List",
+   "icon": "list",
+   "label": "WMS Dashboard Snapshot",
+   "link_to": "WMS Dashboard Snapshot",
+   "type": "DocType"
+  },
+  {
+   "color": "Green",
+   "doc_view": "List",
+   "icon": "package",
+   "label": "WMS Carton Activity",
+   "link_to": "WMS Carton Activity",
+   "type": "DocType"
+  },
+  {
+   "color": "Orange",
+   "doc_view": "List",
+   "icon": "queue",
+   "label": "WMS Posting Queue",
+   "link_to": "WMS Posting Queue",
+   "type": "DocType"
+  },
+  {
+   "color": "Grey",
+   "doc_view": "",
+   "icon": "setting",
+   "label": "WMS Integration Settings",
+   "link_to": "WMS Integration Settings",
+   "type": "DocType"
+  }
+ ],
+ "title": "Printechs WMS",
+ "type": "Workspace"
+}

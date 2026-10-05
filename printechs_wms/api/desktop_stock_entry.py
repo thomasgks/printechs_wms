@@ -169,25 +169,13 @@ def create_stock_entry_from_transfer_carton(payload=None):
         }
 
     se = frappe.new_doc("Stock Entry")
-    se.stock_entry_type = "Material Transfer"
     se.company = company
     se.posting_date = getdate(posting_date)
     se.posting_time = posting_time
     se.set_posting_time = 1
 
-    _set_if_exists(se, "from_warehouse", from_wh)
-    _set_if_exists(se, "to_warehouse", to_wh)
-
-    # Add to transit flag
-    _set_if_exists(se, "add_to_transit", 1)
-
-    # External ref store
     if external_ref:
         _set_if_exists(se, "custom_external_ref", external_ref)
-
-    # Set receiving warehouse before insert (normal)
-    if receiving_wh:
-        _set_if_exists(se, "custom_receiving_warehouse", receiving_wh)
 
     se.remarks = _tag_remarks(remarks, external_ref)
 
@@ -220,7 +208,28 @@ def create_stock_entry_from_transfer_carton(payload=None):
 
     validate_transfer_out_items(items)
 
-    mr_link = apply_material_request_to_stock_entry(se, material_request, items)
+    from printechs_wms.api.wms_stock_movement import validate_bin_locations_for_transfer
+
+    validate_bin_locations_for_transfer(items, from_wh)
+    if material_request and not transfer_carton_id:
+        frappe.throw(_("transfer_carton_id is required for Material Request dispatch"))
+
+    from printechs_wms.api.stock_entry_mr_transfer import (
+        configure_mr_transfer_stock_entry,
+        finalize_mr_transfer_stock_entry,
+    )
+
+    cfg = configure_mr_transfer_stock_entry(
+        se,
+        material_request=material_request,
+        company=company,
+        from_warehouse=from_wh,
+        to_warehouse=to_wh,
+        receiving_warehouse=receiving_wh,
+        items=items,
+        payload=payload,
+    )
+    mr_link = cfg.get("material_request") or {}
 
     se.insert(ignore_permissions=True)
 
@@ -251,6 +260,8 @@ def create_stock_entry_from_transfer_carton(payload=None):
     )
 
     if submit_flag and se.docstatus == 0:
+        finalize_mr_transfer_stock_entry(se.name)
+        se.reload()
         se.submit()
 
     saved_recv = frappe.db.get_value("Stock Entry", se.name, "custom_receiving_warehouse") \

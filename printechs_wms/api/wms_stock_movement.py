@@ -117,6 +117,37 @@ def validate_transfer_out_items(items, *, require_carton: bool = True) -> None:
         )
 
 
+def validate_bin_locations_for_transfer(items, from_warehouse: str) -> None:
+    """Ensure each line's bin resolves to an existing WMS Bin Location for the from warehouse."""
+    if not items:
+        return
+    bad = []
+    for raw in items:
+        line = normalize_out_line(raw)
+        if not line["item_code"] or line["qty"] <= 0:
+            continue
+        loc_raw = line["location"]
+        if not loc_raw:
+            continue
+        resolved = resolve_bin_location(loc_raw, from_warehouse)
+        if not resolved or not frappe.db.exists(BIN_LOCATION_DT, resolved):
+            bad.append(
+                _("item {0}: bin location {1} is not a valid WMS Bin Location").format(
+                    line["item_code"], loc_raw
+                )
+            )
+            continue
+        wh = frappe.db.get_value(BIN_LOCATION_DT, resolved, "erp_warehouse")
+        if wh and from_warehouse and wh != from_warehouse:
+            bad.append(
+                _("item {0}: bin {1} belongs to warehouse {2}, not {3}").format(
+                    line["item_code"], resolved, wh, from_warehouse
+                )
+            )
+    if bad:
+        frappe.throw("<br>".join(bad), title=_("Invalid Bin Location"))
+
+
 def normalize_in_line(row: dict) -> dict:
     row = row or {}
     return {

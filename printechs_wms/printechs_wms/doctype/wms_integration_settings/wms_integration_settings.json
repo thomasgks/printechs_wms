@@ -1,14 +1,17 @@
 {
  "actions": [],
- "allow_rename": 1,
- "autoname": "prompt",
+ "allow_rename": 0,
  "creation": "2026-04-12 15:41:59.222062",
  "doctype": "DocType",
  "editable_grid": 1,
  "engine": "InnoDB",
+ "issingle": 1,
  "field_order": [
   "wms_base_url",
   "wms_api_token",
+  "section_inbound",
+  "wms_inbound_api_key",
+  "dashboard_stale_warning_seconds",
   "default_receiving_warehouse",
   "default_source_warehouse",
   "default_target_warehouse",
@@ -17,16 +20,34 @@
  ],
  "fields": [
   {
+   "description": "Optional. ERP does not call WMS in the normal model (WMS pushes to ERP). Use only for notes or future ERP→WMS features. Local URL e.g. http://192.168.x.x:8080 is fine; leave blank if unused.",
    "fieldname": "wms_base_url",
    "fieldtype": "Data",
-   "in_list_view": 1,
-   "label": "WMS Base URL",
-   "reqd": 1
+   "label": "WMS API URL (optional / reference)"
   },
   {
+   "description": "Optional. Outbound auth if ERP ever calls WMS API. Not used for WMS→ERP push/pull (configure API Key on the WMS server for ERP instead).",
    "fieldname": "wms_api_token",
    "fieldtype": "Password",
-   "label": "WMS API Token"
+   "label": "WMS API Token (optional)"
+  },
+  {
+   "fieldname": "section_inbound",
+   "fieldtype": "Section Break",
+   "label": "Inbound from WMS (push)"
+  },
+  {
+   "description": "WMS scheduler sends header X-WMS-Integration-Key with this value on push APIs.",
+   "fieldname": "wms_inbound_api_key",
+   "fieldtype": "Password",
+   "label": "WMS Inbound API Key"
+  },
+  {
+   "default": "300",
+   "description": "ERP dashboard shows stale warning if no snapshot push within this many seconds.",
+   "fieldname": "dashboard_stale_warning_seconds",
+   "fieldtype": "Int",
+   "label": "Dashboard Stale Warning (seconds)"
   },
   {
    "fieldname": "default_receiving_warehouse",

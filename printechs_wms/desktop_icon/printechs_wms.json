@@ -1,0 +1,17 @@
+{
+ "app": "printechs_wms",
+ "docstatus": 0,
+ "doctype": "Desktop Icon",
+ "hidden": 0,
+ "icon_type": "App",
+ "idx": 20,
+ "label": "Printechs WMS",
+ "link": "/app/List/WMS Cycle Count Batch",
+ "link_type": "External",
+ "logo_url": "/assets/printechs_wms/images/printechs-wms.svg",
+ "modified_by": "Administrator",
+ "name": "Printechs WMS",
+ "owner": "Administrator",
+ "roles": [],
+ "standard": 1
+}

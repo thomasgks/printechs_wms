@@ -1,197 +1,249 @@
 from __future__ import annotations
 
 import frappe
+from frappe.utils import flt
 
-
-def _truthy(v) -> bool:
-    if v is None:
-        return False
-    if isinstance(v, bool):
-        return v
-    s = str(v).strip().lower()
-    return s in {"1", "true", "yes", "y", "on"}
+from printechs_wms.api.sync_pull_filters import (
+	MR_TERMINAL_STATUSES,
+	apply_docstatus_submitted_only,
+	exclude_terminal_statuses,
+	truthy,
+)
 
 
 def _warehouse_code(warehouse_name: str | None) -> str | None:
-    """
-    Return Warehouse.code (store code) if exists and filled, else warehouse name.
-    """
-    if not warehouse_name:
-        return None
+	if not warehouse_name:
+		return None
+	if frappe.db.has_column("Warehouse", "code"):
+		code = frappe.db.get_value("Warehouse", warehouse_name, "code")
+		if code:
+			return code
+	return warehouse_name
 
-    if frappe.db.has_column("Warehouse", "code"):
-        code = frappe.db.get_value("Warehouse", warehouse_name, "code")
-        if code:
-            return code
 
-    return warehouse_name
+def _mr_item_progress(mr_doc) -> list[dict]:
+	"""Per-line requested / transferred (ordered) / pending qty (read-only, no MR save)."""
+	mr_items = [d.name for d in mr_doc.items or []]
+	ordered_map = mr_doc.get_mr_items_ordered_qty(mr_items) if mr_items else {}
+	out = []
+	for it in mr_doc.items or []:
+		requested = flt(it.stock_qty or it.qty)
+		transferred = flt(ordered_map.get(it.name) or it.ordered_qty)
+		out.append(
+			{
+				"material_request_item": it.name,
+				"item_code": it.item_code,
+				"item_name": it.item_name,
+				"uom": it.uom,
+				"requested_qty": flt(it.qty),
+				"stock_qty": requested,
+				"transferred_qty": transferred,
+				"pending_qty": max(0.0, requested - transferred),
+			}
+		)
+	return out
+
+
+def _status_display(mr_status: str, material_request_type: str) -> str:
+	if material_request_type == "Material Transfer" and mr_status == "Partially Received":
+		return "Partially Transferred"
+	return mr_status or ""
 
 
 @frappe.whitelist()
 def get_material_transfer_requests(
-    from_warehouse: str = "Main Warehouse - MAATC",
-    material_request_type: str = "Material Transfer",
-    status: str | None = None,          # optionally pass status=Draft
-    docstatus: str | int = 0,           # 0=Draft, 1=Submitted
-    include_items: str | int = 1,
-    limit: str | int = 200,
+	from_warehouse: str = "Main Warehouse - MAATC",
+	material_request_type: str = "Material Transfer",
+	status: str | None = None,
+	docstatus: str | int = 1,
+	include_items: str | int = 1,
+	limit: str | int = 200,
+	exclude_completed: str | int = 1,
+	include_completed: str | int = 0,
+	exclude_completed_lines: str | int = 0,
+	modified_after: str | None = None,
 ):
-    """
-    WMS API: Pull Material Requests (Material Transfer) for WMS picking/transfer
+	"""
+	WMS pull: submitted Material Transfer MRs from main warehouse.
 
-    Filters (default):
-      - set_from_warehouse = from_warehouse
-      - material_request_type = Material Transfer
-      - docstatus = 0 (Draft)  [because your workflow shows "Pending" but DB is Draft]
-      - optionally status filter (e.g. Draft)
+	Defaults: docstatus=1, exclude Transferred/Stopped/Cancelled.
+	"""
+	include_items_bool = truthy(include_items)
+	limit_n = int(limit) if str(limit).strip().isdigit() else 200
 
-    Output:
-      - from_warehouse_code and to_warehouse_code are Warehouse.code (store code)
-      - items included when include_items=1
-    """
+	filters = {
+		"material_request_type": material_request_type,
+		"set_from_warehouse": from_warehouse,
+	}
+	apply_docstatus_submitted_only(filters, docstatus_param=docstatus)
+	exclude_terminal_statuses(
+		filters,
+		doctype="Material Request",
+		terminal_statuses=MR_TERMINAL_STATUSES,
+		exclude_completed=truthy(exclude_completed),
+		include_completed=truthy(include_completed),
+	)
+	if status:
+		filters["status"] = status
+	if modified_after:
+		filters["modified"] = (">", modified_after)
 
-    include_items_bool = _truthy(include_items)
-    limit_n = int(limit) if str(limit).strip().isdigit() else 200
-    ds = int(docstatus) if str(docstatus).strip().isdigit() else 0
+	has_from_code_field = frappe.db.has_column("Material Request", "from_warehouse_code")
 
-    # If you created this custom field in Material Request (fetch from Warehouse.code),
-    # we'll use it as first priority; otherwise we compute from Warehouse.code.
-    has_from_code_field = frappe.db.has_column("Material Request", "from_warehouse_code")
+	header_fields = [
+		"name",
+		"company",
+		"transaction_date",
+		"schedule_date",
+		"status",
+		"per_ordered",
+		"owner",
+		"set_from_warehouse",
+		"set_warehouse",
+		"material_request_type",
+		"docstatus",
+		"modified",
+	]
+	if has_from_code_field:
+		header_fields.append("from_warehouse_code")
 
-    # -----------------------------
-    # Filters
-    # -----------------------------
-    filters = {
-        "docstatus": ds,
-        "material_request_type": material_request_type,
-        "set_from_warehouse": from_warehouse,
-    }
-    if status:
-        filters["status"] = status
+	mr_list = frappe.get_all(
+		"Material Request",
+		filters=filters,
+		fields=header_fields,
+		order_by="modified desc",
+		limit_page_length=limit_n,
+	)
 
-    # -----------------------------
-    # Header fields
-    # -----------------------------
-    header_fields = [
-        "name",
-        "company",
-        "transaction_date",
-        "schedule_date",
-        "status",
-        "owner",
-        "set_from_warehouse",
-        "set_warehouse",
-        "material_request_type",
-        "docstatus",
-        "modified",
-    ]
-    if has_from_code_field:
-        header_fields.append("from_warehouse_code")
+	if not mr_list:
+		return {"ok": True, "count": 0, "filters_used": filters, "data": []}
 
-    mr_list = frappe.get_all(
-        "Material Request",
-        filters=filters,
-        fields=header_fields,
-        order_by="modified desc",
-        limit_page_length=limit_n,
-    )
+	wh_names = set()
+	for mr in mr_list:
+		if mr.get("set_from_warehouse"):
+			wh_names.add(mr["set_from_warehouse"])
+		if mr.get("set_warehouse"):
+			wh_names.add(mr["set_warehouse"])
 
-    if not mr_list:
-        return {"ok": True, "count": 0, "filters_used": filters, "data": []}
+	wh_map: dict[str, str] = {}
+	if wh_names:
+		wh_fields = ["name"]
+		if frappe.db.has_column("Warehouse", "code"):
+			wh_fields.append("code")
+		for r in frappe.get_all("Warehouse", filters={"name": ["in", list(wh_names)]}, fields=wh_fields):
+			wh_map[r["name"]] = r.get("code") or r["name"]
 
-    # -----------------------------
-    # Preload warehouse codes (single query)
-    # -----------------------------
-    wh_names = set()
-    for mr in mr_list:
-        if mr.get("set_from_warehouse"):
-            wh_names.add(mr["set_from_warehouse"])
-        if mr.get("set_warehouse"):
-            wh_names.add(mr["set_warehouse"])
+	data = []
+	omit_zero_lines = truthy(exclude_completed_lines)
 
-    wh_map: dict[str, str] = {}
-    if wh_names:
-        wh_fields = ["name"]
-        if frappe.db.has_column("Warehouse", "code"):
-            wh_fields.append("code")
+	for mr in mr_list:
+		from_wh_name = mr.get("set_from_warehouse")
+		to_wh_name = mr.get("set_warehouse")
+		from_code = mr.get("from_warehouse_code") if has_from_code_field else None
+		if not from_code:
+			from_code = wh_map.get(from_wh_name) or _warehouse_code(from_wh_name)
+		to_code = wh_map.get(to_wh_name) or _warehouse_code(to_wh_name)
 
-        wh_rows = frappe.get_all(
-            "Warehouse",
-            filters={"name": ["in", list(wh_names)]},
-            fields=wh_fields,
-        )
+		items_out = []
+		total_requested_qty = 0.0
+		total_pending_qty = 0.0
+		items_count = 0
 
-        for r in wh_rows:
-            wh_map[r["name"]] = r.get("code") or r["name"]
+		if include_items_bool:
+			doc = frappe.get_doc("Material Request", mr["name"])
+			for row in _mr_item_progress(doc):
+				if omit_zero_lines and flt(row.get("pending_qty")) <= 0:
+					continue
+				line_target_wh = None
+				for it in doc.items:
+					if it.name == row["material_request_item"]:
+						line_target_wh = it.warehouse or to_wh_name
+						break
+				line_target_code = wh_map.get(line_target_wh) or _warehouse_code(line_target_wh)
+				items_out.append(
+					{
+						**row,
+						"required_by": doc.schedule_date,
+						"target_warehouse_name": line_target_wh,
+						"target_warehouse_code": line_target_code,
+					}
+				)
+				total_requested_qty += flt(row.get("stock_qty"))
+				total_pending_qty += flt(row.get("pending_qty"))
+				items_count += 1
+		else:
+			items_count = frappe.db.count("Material Request Item", {"parent": mr["name"]})
 
-    # -----------------------------
-    # Build response
-    # -----------------------------
-    data = []
+		data.append(
+			{
+				"material_request_no": mr["name"],
+				"docstatus": mr.get("docstatus"),
+				"status": mr.get("status"),
+				"status_display": _status_display(mr.get("status"), mr.get("material_request_type")),
+				"per_ordered": flt(mr.get("per_ordered")),
+				"material_request_type": mr.get("material_request_type"),
+				"company": mr.get("company"),
+				"requested_by": mr.get("owner"),
+				"requested_date": mr.get("transaction_date"),
+				"required_date": mr.get("schedule_date"),
+				"from_warehouse_name": from_wh_name,
+				"from_warehouse_code": from_code,
+				"to_warehouse_name": to_wh_name,
+				"to_warehouse_code": to_code,
+				"total_requested_qty": total_requested_qty,
+				"total_pending_qty": total_pending_qty,
+				"items_count": items_count,
+				"items": items_out if include_items_bool else None,
+			}
+		)
 
-    for mr in mr_list:
-        from_wh_name = mr.get("set_from_warehouse")
-        to_wh_name = mr.get("set_warehouse")
+	return {"ok": True, "count": len(data), "filters_used": filters, "data": data}
 
-        # from_warehouse_code priority:
-        # 1) MR.from_warehouse_code (if exists and filled)
-        # 2) Warehouse.code from preload map
-        # 3) direct lookup fallback
-        from_code = mr.get("from_warehouse_code") if has_from_code_field else None
-        if not from_code:
-            from_code = wh_map.get(from_wh_name) or _warehouse_code(from_wh_name)
 
-        # to_warehouse_code from preload map or fallback
-        to_code = wh_map.get(to_wh_name) or _warehouse_code(to_wh_name)
+@frappe.whitelist()
+def get_stock_entries_for_material_request(material_request: str, include_draft: int = 0):
+	"""List Stock Entries linked to an MR (dispatch + in-transit)."""
+	if not material_request:
+		frappe.throw("material_request is required")
+	if not frappe.db.exists("Material Request", material_request):
+		frappe.throw(f"Material Request not found: {material_request}")
 
-        items_out = []
-        total_requested_qty = 0.0
-        items_count = 0
+	ds_filter = [0, 1] if truthy(include_draft) else [1]
+	header_field = "custom_material_request"
+	has_header = frappe.db.has_column("Stock Entry", header_field)
 
-        if include_items_bool:
-            doc = frappe.get_doc("Material Request", mr["name"])
-            for it in (doc.items or []):
-                qty = float(it.qty or 0)
-                total_requested_qty += qty
-                items_count += 1
+	seen = set()
+	rows = []
 
-                # Target warehouse can be per-line (it.warehouse) or header set_warehouse
-                line_target_wh = it.warehouse or to_wh_name
-                line_target_code = wh_map.get(line_target_wh) or _warehouse_code(line_target_wh)
+	se_fields = ["name", "docstatus", "stock_entry_type", "posting_date", "modified"]
+	if frappe.db.has_column("Stock Entry", "custom_external_ref"):
+		se_fields.append("custom_external_ref")
 
-                items_out.append({
-                    "item_code": it.item_code,
-                    "item_name": it.item_name,
-                    "uom": it.uom,
-                    "requested_qty": qty,
-                    "required_by": it.schedule_date or mr.get("schedule_date"),
+	if has_header:
+		for se in frappe.get_all(
+			"Stock Entry",
+			filters={header_field: material_request, "docstatus": ["in", ds_filter]},
+			fields=se_fields,
+			order_by="modified desc",
+		):
+			seen.add(se.name)
+			rows.append(se)
 
-                    "target_warehouse_name": line_target_wh,
-                    "target_warehouse_code": line_target_code,
-                })
-        else:
-            items_count = frappe.db.count("Material Request Item", {"parent": mr["name"]})
+	ext_col = ", se.custom_external_ref" if frappe.db.has_column("Stock Entry", "custom_external_ref") else ""
+	for se in frappe.db.sql(
+		f"""
+		SELECT DISTINCT se.name, se.docstatus, se.stock_entry_type, se.posting_date, se.modified
+		{ext_col}
+		FROM `tabStock Entry` se
+		INNER JOIN `tabStock Entry Detail` sed ON sed.parent = se.name
+		WHERE sed.material_request = %s AND se.docstatus IN ({",".join(str(x) for x in ds_filter)})
+		ORDER BY se.modified DESC
+		""",
+		material_request,
+		as_dict=True,
+	):
+		if se.name not in seen:
+			seen.add(se.name)
+			rows.append(se)
 
-        data.append({
-            "material_request_no": mr["name"],
-            "docstatus": mr.get("docstatus"),
-            "status": mr.get("status"),
-            "material_request_type": mr.get("material_request_type"),
-
-            "company": mr.get("company"),
-            "requested_by": mr.get("owner"),
-            "requested_date": mr.get("transaction_date"),
-            "required_date": mr.get("schedule_date"),
-
-            "from_warehouse_name": from_wh_name,
-            "from_warehouse_code": from_code,
-
-            "to_warehouse_name": to_wh_name,
-            "to_warehouse_code": to_code,
-
-            "total_requested_qty": total_requested_qty,
-            "items_count": items_count,
-            "items": items_out if include_items_bool else None,
-        })
-
-    return {"ok": True, "count": len(data), "filters_used": filters, "data": data}
+	return {"ok": True, "material_request": material_request, "count": len(rows), "stock_entries": rows}

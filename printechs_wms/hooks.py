@@ -84,6 +84,7 @@ app_license = "mit"
 
 # before_install = "printechs_wms.install.before_install"
 after_install = "printechs_wms.setup_warehouse_user.setup_warehouse_user_master"
+after_migrate = ["printechs_wms.patches.repair_wms_integration_settings_doctype.execute"]
 # after_install = "printechs_wms.install.after_install"
 
 # Uninstallation
@@ -138,13 +139,12 @@ after_install = "printechs_wms.setup_warehouse_user.setup_warehouse_user_master"
 # ---------------
 # Hook on document methods and events
 
-# doc_events = {
-# 	"*": {
-# 		"on_update": "method",
-# 		"on_cancel": "method",
-# 		"on_trash": "method"
-# 	}
-# }
+doc_events = {
+	"Purchase Receipt": {
+		"on_submit": "printechs_wms.api.asn_partial_purchase_receipt.on_purchase_receipt_submit",
+		"on_cancel": "printechs_wms.api.asn_partial_purchase_receipt.on_purchase_receipt_cancel",
+	},
+}
 
 
 doc_events = {
@@ -164,7 +164,8 @@ doc_events = {
 }
 
 doctype_js = {
-  "WMS Transfer Order": "public/js/wms_transfer_order.js"
+  "WMS Transfer Order": "public/js/wms_transfer_order.js",
+  "WMS Integration Settings": "public/js/wms_integration_settings.js",
 }
 
 
