@@ -804,5 +804,23 @@
   "owner": "Administrator",
   "read_only": 0,
   "reqd": 0
+ },
+ {
+  "allow_on_submit": 1,
+  "docstatus": 0,
+  "doctype": "Custom Field",
+  "dt": "Material Request",
+  "fieldname": "total_quantity",
+  "fieldtype": "Float",
+  "hidden": 0,
+  "in_list_view": 0,
+  "insert_after": "scan_barcode",
+  "label": "Total Quantity",
+  "module": "Printechs WMS",
+  "name": "Material Request-total_quantity",
+  "owner": "Administrator",
+  "read_only": 1,
+  "reqd": 0,
+  "description": "Sum of item qty; updated by Material Request Client Script."
  }
 ]
