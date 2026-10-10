@@ -112,6 +112,13 @@ def import_wms_asn_excel(file_url: str, submit: int = 0):
             if excel_expected:
                 _set_any(asn, ["expected_arrival", "expected_arrival_date"], getdate(excel_expected))
 
+            # Shipment Number (Excel asn_title / shipment_number); PO fallback for uniqueness
+            _set_any(
+                asn,
+                ["shipment_number"],
+                d.get("asn_title") or d.get("shipment_number") or d.get("shipment_no"),
+            )
+
             # Purchase Order
             _set_any(asn, ["purchase_order", "purchase_order_no", "po"], d.get("purchase_order"))
 

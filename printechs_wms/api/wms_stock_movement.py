@@ -728,6 +728,128 @@ def reconcile_stock_entry_transfer(stock_entry_name: str, *, dry_run: bool = Fal
     }
 
 
+def _warehouse_for_wms_ledger_row(company: str, item_code: str, location: str, carton: str | None) -> str | None:
+    carton_val = cstr(carton or "").strip()
+    filters = {"company": company, "item_code": item_code, "location": location}
+    if carton_val:
+        filters["carton"] = carton_val
+    wh = frappe.db.get_value(BALANCE_DT, filters, "warehouse")
+    if wh:
+        return wh
+    if frappe.db.exists(BIN_LOCATION_DT, location):
+        return frappe.db.get_value(BIN_LOCATION_DT, location, "erp_warehouse")
+    return None
+
+
+def _voucher_wms_already_reversed(voucher_doctype: str, voucher_name: str) -> bool:
+    if not frappe.db.exists("DocType", LEDGER_DT):
+        return False
+    return bool(
+        frappe.db.sql(
+            """
+            SELECT 1
+            FROM `tabWMS Stock Ledger Entry`
+            WHERE voucher_doctype = %s
+              AND voucher_name = %s
+              AND IFNULL(wms_txn_id, '') LIKE %s
+            LIMIT 1
+            """,
+            (voucher_doctype, voucher_name, f"{voucher_name}:CANCEL:%"),
+        )
+    )
+
+
+def reverse_wms_movements_for_voucher(
+    voucher_doctype: str,
+    voucher_name: str,
+    *,
+    company: str | None = None,
+    remarks: str | None = None,
+) -> dict:
+    """
+    Undo net WMS floor effect of a voucher (Stock Entry cancel).
+
+    Posts offsetting ledger lines + updates WMS Stock Balance. Idempotent per voucher.
+    """
+    voucher_doctype = cstr(voucher_doctype).strip()
+    voucher_name = cstr(voucher_name).strip()
+    if not voucher_doctype or not voucher_name:
+        frappe.throw(_("voucher_doctype and voucher_name are required"))
+
+    if not frappe.db.exists("DocType", LEDGER_DT):
+        return {"ok": True, "skipped": True, "reason": "no_ledger_doctype", "lines": []}
+
+    if _voucher_wms_already_reversed(voucher_doctype, voucher_name):
+        return {"ok": True, "skipped": True, "reason": "already_reversed", "lines": []}
+
+    ledger_rows = frappe.get_all(
+        LEDGER_DT,
+        filters={"voucher_doctype": voucher_doctype, "voucher_name": voucher_name},
+        fields=["company", "item_code", "location", "carton", "qty_change", "wms_txn_id"],
+        limit_page_length=50000,
+    )
+    if not ledger_rows:
+        return {"ok": True, "skipped": True, "reason": "no_ledger_rows", "lines": []}
+
+    net: dict[tuple, float] = {}
+    companies: dict[tuple, str] = {}
+
+    for row in ledger_rows:
+        txn_id = cstr(row.get("wms_txn_id") or "")
+        if ":CANCEL:" in txn_id:
+            continue
+        comp = cstr(row.get("company") or company or "").strip()
+        item_code = cstr(row.get("item_code")).strip()
+        location = cstr(row.get("location")).strip()
+        carton = cstr(row.get("carton") or "").strip()
+        if not comp or not item_code or not location:
+            continue
+        key = (comp, item_code, location, carton)
+        net[key] = net.get(key, 0.0) + flt(row.get("qty_change"))
+        companies[key] = comp
+
+    base_remarks = remarks or _("Reversal for cancelled {0} {1}").format(voucher_doctype, voucher_name)
+    applied = []
+    line_index = 0
+
+    for key, total_change in net.items():
+        if abs(total_change) < 1e-9:
+            continue
+        comp, item_code, location, carton = key
+        warehouse = _warehouse_for_wms_ledger_row(comp, item_code, location, carton or None)
+        if not warehouse:
+            frappe.throw(
+                _("Cannot reverse WMS stock for {0} at {1}: warehouse not found").format(item_code, location)
+            )
+
+        reversal_delta = -total_change
+        carton_arg = carton or None
+        txn_id = f"{voucher_name}:CANCEL:{item_code}:{location}:{carton or ''}:{line_index}"
+        line_index += 1
+
+        applied.append(
+            apply_line_movement(
+                company=comp,
+                warehouse=warehouse,
+                item_code=item_code,
+                location=location,
+                carton=carton_arg,
+                qty_delta=reversal_delta,
+                event_type="Adjust",
+                voucher_doctype=voucher_doctype,
+                voucher_name=voucher_name,
+                txn_id=txn_id,
+                remarks=base_remarks,
+                update_balance=True,
+            )
+        )
+
+    if not applied:
+        return {"ok": True, "skipped": True, "reason": "net_zero", "lines": []}
+
+    return {"ok": True, "skipped": False, "lines": applied, "count": len(applied)}
+
+
 @frappe.whitelist(methods=["POST"])
 def reconcile_post_count_transfers(stock_entries=None, posting_date_from=None, dry_run=0):
     """Reconcile WMS transfer-out for desktop pushes after cycle count."""

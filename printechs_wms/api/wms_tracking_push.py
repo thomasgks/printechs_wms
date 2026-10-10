@@ -17,18 +17,9 @@ from printechs_wms.api.wms_integration import _create_event_log, _get_payload, _
 
 
 def _validate_inbound_caller():
-	"""Optional shared secret from WMS Integration Settings."""
-	from printechs_wms.api.wms_integration_settings_util import get_wms_integration_settings
+	from printechs_wms.api.wms_api_auth import validate_wms_inbound_api_key
 
-	settings = get_wms_integration_settings()
-	secret = getattr(settings, "wms_inbound_api_key", None) or settings.get_password(
-		"wms_inbound_api_key", raise_exception=False
-	)
-	if not secret:
-		return
-	header = (frappe.get_request_header("X-WMS-Integration-Key") or "").strip()
-	if header != secret:
-		frappe.throw(_("Invalid or missing X-WMS-Integration-Key"), frappe.AuthenticationError)
+	validate_wms_inbound_api_key()
 
 
 def _parse_dt(value):

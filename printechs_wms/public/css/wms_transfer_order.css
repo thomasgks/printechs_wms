@@ -1,0 +1,135 @@
+/* Horizontal showroom matrix — dialog view */
+
+.wms-to-matrix-dialog .modal-body {
+	padding: 12px 16px 16px;
+	max-height: calc(100vh - 180px);
+	overflow: auto;
+}
+
+.wms-to-matrix-dialog-body {
+	min-height: 120px;
+}
+
+.wms-to-matrix-empty {
+	padding: 24px;
+	text-align: center;
+}
+
+.wms-to-matrix-wrap {
+	overflow: auto;
+	max-width: 100%;
+	margin-top: 12px;
+	border: 1px solid var(--border-color, #d1d8dd);
+	border-radius: 8px;
+	box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
+	background: var(--card-bg, #fff);
+}
+
+.wms-to-matrix-table {
+	margin-bottom: 0;
+	font-size: 12px;
+	min-width: max-content;
+	border-collapse: separate;
+	border-spacing: 0;
+}
+
+.wms-to-matrix-table th,
+.wms-to-matrix-table td {
+	padding: 6px 8px;
+	vertical-align: middle;
+}
+
+.wms-to-matrix-table thead th {
+	position: sticky;
+	top: 0;
+	z-index: 2;
+	background: #fef9c3;
+	border-bottom: 2px solid #eab308;
+	font-weight: 600;
+	text-align: center;
+}
+
+.wms-to-matrix-table th.wms-sticky-col,
+.wms-to-matrix-table td.wms-sticky-col {
+	position: sticky;
+	left: 0;
+	z-index: 3;
+	background: #f1f5f9;
+	border-right: 1px solid #cbd5e1;
+	text-align: left;
+	min-width: 72px;
+}
+
+.wms-to-matrix-table thead th.wms-sticky-col {
+	z-index: 4;
+}
+
+.wms-to-matrix-table th.wms-col-ship,
+.wms-to-matrix-table td.wms-col-ship {
+	background: #f8fafc;
+	min-width: 48px;
+}
+
+.wms-to-matrix-table th.wms-col-store {
+	min-width: 44px;
+	max-width: 56px;
+	font-size: 11px;
+	line-height: 1.2;
+	padding: 8px 4px;
+}
+
+.wms-to-matrix-table th.wms-col-putaway {
+	background: #dbeafe;
+	min-width: 64px;
+}
+
+.wms-to-matrix-table tbody tr:nth-child(even) td:not(.wms-sticky-col):not(.wms-putaway-ok):not(.wms-putaway-over) {
+	background: #fafafa;
+}
+
+.wms-to-matrix-table td.wms-putaway-ok {
+	background: #eff6ff;
+	color: #1d4ed8;
+	font-weight: 600;
+}
+
+.wms-to-matrix-table td.wms-putaway-over {
+	background: #fef2f2;
+	color: #b91c1c;
+	font-weight: 700;
+}
+
+.wms-to-matrix-table input.wms-matrix-qty {
+	width: 44px;
+	text-align: center;
+	padding: 4px 2px;
+	border-radius: 4px;
+	border: 1px solid #cbd5e1;
+	font-size: 12px;
+}
+
+.wms-to-matrix-table input.wms-matrix-qty:focus {
+	border-color: #3b82f6;
+	outline: none;
+	box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.2);
+}
+
+.wms-to-matrix-summary {
+	margin-bottom: 4px;
+}
+
+.wms-to-matrix-summary-row {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 10px;
+	margin-bottom: 4px;
+}
+
+.wms-to-matrix-summary .indicator-pill {
+	margin-left: 0;
+}
+
+button.wms-to-matrix-toggle-btn.btn-primary {
+	font-weight: 600;
+}

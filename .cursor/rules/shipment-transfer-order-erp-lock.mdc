@@ -1,0 +1,28 @@
+---
+description: Locked Shipment/TO ERP UI — do not change wms_sync or mobile APIs
+globs: printechs_wms/api/wms_sync.py,printechs_wms/api/transfer_order_import.py,printechs_wms/public/js/wms_transfer_order.js,printechs_wms/api/transfer_order_erp_ui.py,printechs_wms/api/transfer_order_validation.py,printechs_wms/printechs_wms/doctype/wms_transfer_order/**,printechs_wms/printechs_wms/doctype/wms_asn/**
+alwaysApply: false
+---
+
+# Shipment & Transfer Order (locked)
+
+## Do not modify without explicit user approval
+
+- `api/wms_sync.py` — desktop/mobile ASN & TO sync (frozen)
+- `api/transfer_order_import.py` — Excel import contract (frozen)
+- Whitelist method names, request args, and response shapes used by WMS desktop/mobile
+
+## Allowed ERP-only surface
+
+- `public/js/wms_transfer_order.js` + `public/css/wms_transfer_order.css` — Showroom matrix dialog
+- `api/transfer_order_erp_ui.py` — ERP form helpers only (not called from desktop)
+- `api/transfer_order_validation.py`, `api/wms_asn_validation.py` — validate/submit on ERP docs
+- DocType labels/fields: Shipment Number, supplier_code + shipment_number uniqueness
+
+## Product rules (summary)
+
+- Putaway = display only (Shipment qty − showroom sum); not stored, not in Excel
+- Submit: linked Shipment submitted; one TO per Shipment; showroom sum ≤ shipped qty per item
+- Matrix: horizontal view only in dialog (**View → Showroom matrix**), not inline on form
+
+See `doc/SHIPMENT_TRANSFER_ORDER_ERP.md`.

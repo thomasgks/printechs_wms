@@ -10,6 +10,8 @@
   "naming_series",
   "expected_arrival",
   "supplier",
+  "supplier_code",
+  "shipment_number",
   "shipment_date",
   "purchase_order",
   "status",
@@ -58,7 +60,20 @@
    "fieldname": "supplier",
    "fieldtype": "Link",
    "label": "Supplier",
-   "options": "Supplier"
+   "options": "Supplier",
+   "reqd": 1
+  },
+  {
+   "fieldname": "supplier_code",
+   "fieldtype": "Data",
+   "label": "Supplier Code",
+   "read_only": 1
+  },
+  {
+   "fieldname": "shipment_number",
+   "fieldtype": "Data",
+   "label": "Shipment Number",
+   "in_list_view": 1
   },
   {
    "fieldname": "purchase_order",

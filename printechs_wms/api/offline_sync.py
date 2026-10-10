@@ -422,7 +422,6 @@ def upsert_wms_stock_balance_snapshot(row: dict, company: str, payload: dict) ->
         carton_value = (carton_id_raw or "").strip()
 
     qty = float(row.get("qty") or row.get("qty_after") or 0)
-    reserved_qty = float(row.get("reserved_qty") or 0)
     last_txn = _dt(row.get("last_moved_on") or row.get("last_txn_datetime") or row.get("transaction_date"))
 
     filters = {
@@ -434,7 +433,12 @@ def upsert_wms_stock_balance_snapshot(row: dict, company: str, payload: dict) ->
     }
 
     name = frappe.db.get_value(BALANCE_DOCTYPE, filters, "name")
-    values = {"qty": qty, "reserved_qty": reserved_qty, "last_txn_datetime": last_txn}
+    values = {"qty": qty, "last_txn_datetime": last_txn}
+    # Do not zero reserved when desktop snapshot omits reserved_qty (pick holds use PUT/POST).
+    if "reserved_qty" in row:
+        values["reserved_qty"] = float(row.get("reserved_qty") or 0)
+    elif not name:
+        values["reserved_qty"] = 0
 
     if name:
         frappe.db.set_value(BALANCE_DOCTYPE, name, values, update_modified=True)
@@ -447,7 +451,7 @@ def upsert_wms_stock_balance_snapshot(row: dict, company: str, payload: dict) ->
     doc.location = location_name
     doc.carton = carton_value
     doc.qty = qty
-    doc.reserved_qty = reserved_qty
+    doc.reserved_qty = values.get("reserved_qty", 0)
     doc.last_txn_datetime = last_txn
     doc.insert(ignore_permissions=True)
     return doc.name

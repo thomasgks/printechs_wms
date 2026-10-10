@@ -2098,25 +2098,10 @@ def get_item_wms_stock_for_desktop(
         limit_page_length=2000,
     )
 
-    total_qty = 0.0
-    breakdown = []
-    for r in rows:
-        qty = flt(r.get("qty"))
-        reserved = flt(r.get("reserved_qty"))
-        total_qty += qty
-        breakdown.append(
-            {
-                "location_id": r.get("location"),
-                "carton_id": (r.get("carton") or "").strip(),
-                "warehouse": r.get("warehouse"),
-                "in_qty": 0,
-                "out_qty": 0,
-                "balance_qty": qty,
-                "reserved_qty": reserved,
-                "available_qty": qty - reserved,
-                "last_txn_datetime": r.get("last_txn_datetime"),
-            }
-        )
+    from printechs_wms.api.stock_balance_desktop import desktop_row_from_wms_balance
+
+    breakdown = [desktop_row_from_wms_balance(r) for r in rows]
+    total_qty = sum(flt(x.get("balance_qty")) for x in breakdown)
 
     return {
         "ok": True,

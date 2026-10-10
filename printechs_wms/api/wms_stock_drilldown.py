@@ -79,6 +79,25 @@ def get_item_location_carton_balance(item_code=None, warehouse=None, company=Non
     except Exception as e:
         return {"ok": False, "rows": [], "count": 0, "message": cstr(e)}
 
+    erp_bin = None
+    if warehouse:
+        bin_row = frappe.db.get_value(
+            "Bin",
+            {"item_code": item_code, "warehouse": warehouse},
+            ["actual_qty", "reserved_qty", "ordered_qty", "indented_qty"],
+            as_dict=True,
+        )
+        if bin_row:
+            actual = flt(bin_row.get("actual_qty"))
+            reserved_bin = flt(bin_row.get("reserved_qty"))
+            erp_bin = {
+                "actual_qty": actual,
+                "reserved_qty": reserved_bin,
+                "available_qty": actual - reserved_bin,
+                "ordered_qty": flt(bin_row.get("ordered_qty")),
+                "indented_qty": flt(bin_row.get("indented_qty")),
+            }
+
     out = []
     for r in rows:
         qty = flt(r.get(qty_field), 2)
@@ -93,10 +112,23 @@ def get_item_location_carton_balance(item_code=None, warehouse=None, company=Non
             "last_txn_datetime": r.get(dt_field) if dt_field else None,
         })
 
+    wms_total = sum(flt(x.get("balance")) for x in out)
+    wms_reserved = sum(flt(x.get("reserved")) for x in out)
+
     return {
         "ok": True,
         "rows": out,
         "count": len(out),
+        "wms_totals": {
+            "balance": wms_total,
+            "reserved": wms_reserved,
+            "available": wms_total - wms_reserved,
+        },
+        "erp_bin": erp_bin,
+        "source_note": (
+            "Location/carton qty and WMS reserved come from synced WMS Stock Balance (floor). "
+            "ERP Bin is the accounting ledger total; it is not split by bin/carton here."
+        ),
         "detected_fields": {
             "item_field": item_field,
             "warehouse_field": wh_field,

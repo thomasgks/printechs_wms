@@ -17,6 +17,8 @@
   "status",
   "total_allocated_qty",
   "items_count",
+  "section_showroom_matrix",
+  "showroom_matrix_html",
   "section_items",
   "items",
   "remarks",
@@ -40,7 +42,7 @@
   {
    "fieldname": "asn",
    "fieldtype": "Link",
-   "label": "ASN",
+   "label": "Shipment Number",
    "options": "WMS ASN"
   },
   {
@@ -92,9 +94,22 @@
    "read_only": 1
   },
   {
+   "fieldname": "section_showroom_matrix",
+   "fieldtype": "Section Break",
+   "hidden": 1,
+   "label": "Showroom allocation (horizontal)"
+  },
+  {
+   "fieldname": "showroom_matrix_html",
+   "fieldtype": "HTML",
+   "hidden": 1,
+   "label": "Showroom Matrix",
+   "options": ""
+  },
+  {
    "fieldname": "section_items",
    "fieldtype": "Section Break",
-   "label": "Items"
+   "label": "Item lines (detail)"
   },
   {
    "fieldname": "items",
@@ -139,6 +154,8 @@
    "report": 1,
    "role": "System Manager",
    "share": 1,
+   "submit": 1,
+   "cancel": 1,
    "write": 1
   }
  ],

@@ -127,9 +127,73 @@ def get_item_stock_totals(item_code=None, warehouse=None, company=None, include_
     )
 
 
-@frappe.whitelist()
-def refresh_item_stock_for_desktop(item_code=None, warehouse=None, company=None, include_zero=0):
-    """Live ERP stock for one item — desktop Refresh / Location Breakdown should call this."""
+def _parse_release_cartons(release_cartons):
+    import json
+
+    if not release_cartons:
+        return []
+    if isinstance(release_cartons, str):
+        release_cartons = release_cartons.strip()
+        if not release_cartons:
+            return []
+        try:
+            release_cartons = json.loads(release_cartons)
+        except Exception:
+            return []
+    if isinstance(release_cartons, dict):
+        return [release_cartons]
+    return release_cartons if isinstance(release_cartons, list) else []
+
+
+def _apply_release_cartons(release_cartons, *, company, warehouse) -> list[dict]:
+    from printechs_wms.api.stock_balance_desktop import release_wms_reserved_for_row
+
+    released = []
+    for row in _parse_release_cartons(release_cartons):
+        if not isinstance(row, dict):
+            continue
+        item_code = (row.get("item_code") or "").strip()
+        location_id = (row.get("location_id") or row.get("bin_location") or row.get("location") or "").strip()
+        carton_id = (row.get("carton_id") or row.get("carton") or "").strip()
+        wh = row.get("warehouse") or warehouse
+        co = row.get("company") or company
+        if not item_code and not row.get("name"):
+            continue
+        result = release_wms_reserved_for_row(
+            name=(row.get("name") or "").strip() or None,
+            item_code=item_code,
+            warehouse=wh,
+            company=co,
+            location_id=location_id,
+            carton_id=carton_id,
+        )
+        result["item_code"] = item_code
+        result["carton_id"] = carton_id
+        result["location_id"] = location_id
+        released.append(result)
+    if released:
+        frappe.db.commit()
+    return released
+
+
+@frappe.whitelist(methods=["POST", "GET"])
+def refresh_item_stock_for_desktop(
+    item_code=None,
+    warehouse=None,
+    company=None,
+    include_zero=0,
+    release_cartons=None,
+):
+    """
+    Posted floor qty for one item from ERP ``WMS Stock Balance`` (desktop Refresh).
+
+    ``reserved_qty`` is echoed from ERP WMS rows only — not ERP Bin. WMS should
+    replace local **qty** on apply and keep local pick reserved until PUT/writeback.
+
+    On **carton close**, pass ``release_cartons`` (JSON list) to zero ERP reserved
+    before returning rows — refresh alone does not clear reserved.
+    """
+    from printechs_wms.api.stock_balance_desktop import desktop_refresh_payload
     from printechs_wms.api.stock_balance_indexes import normalize_stock_balance_warehouse
 
     item_code = (item_code or "").strip()
@@ -139,31 +203,69 @@ def refresh_item_stock_for_desktop(item_code=None, warehouse=None, company=None,
     warehouse = normalize_stock_balance_warehouse(warehouse)
     company = (company or frappe.defaults.get_user_default("Company") or "").strip() or None
 
-    data = get_item_stock_totals(
+    released = _apply_release_cartons(release_cartons, company=company, warehouse=warehouse)
+
+    base = get_item_stock_totals(
         item_code=item_code,
         warehouse=warehouse,
         company=company,
         include_zero=include_zero,
     )
-    data["source"] = "erp_live"
-    data["replace_local_cache"] = True
-    return data
+    payload = desktop_refresh_payload(
+        item_code=item_code,
+        company=company,
+        warehouse=warehouse,
+        raw_rows=_raw_balance_rows_from_desktop_breakdown(base),
+        source="erp_live",
+        cleared_cartons=[],
+    )
+    if released:
+        payload["released_cartons"] = released
+    return payload
 
 
-@frappe.whitelist()
-def refresh_item_location_breakdown(item_code=None, warehouse=None, company=None, include_zero=0):
+def _raw_balance_rows_from_desktop_breakdown(base: dict) -> list[dict]:
+    """Rebuild minimal DB-shaped rows from get_item_wms_stock_for_desktop output."""
+    out = []
+    for r in base.get("rows") or []:
+        out.append(
+            {
+                "name": r.get("name"),
+                "item_code": r.get("item_code") or base.get("item_code"),
+                "company": r.get("company") or base.get("company"),
+                "warehouse": r.get("warehouse") or base.get("warehouse"),
+                "location": r.get("location") or r.get("location_id"),
+                "carton": r.get("carton_id") or r.get("carton"),
+                "qty": r.get("qty") if r.get("qty") is not None else r.get("balance_qty"),
+                "reserved_qty": r.get("reserved_qty"),
+                "last_txn_datetime": r.get("last_txn_datetime"),
+            }
+        )
+    return out
+
+
+@frappe.whitelist(methods=["POST", "GET"])
+def refresh_item_location_breakdown(
+    item_code=None,
+    warehouse=None,
+    company=None,
+    include_zero=0,
+    release_cartons=None,
+):
     """Alias for desktop Refresh button."""
     return refresh_item_stock_for_desktop(
         item_code=item_code,
         warehouse=warehouse,
         company=company,
         include_zero=include_zero,
+        release_cartons=release_cartons,
     )
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST", "GET"])
 def sync_item_stock_balances(item_code=None, warehouse=None, company=None, include_zero=0):
-    """Pull all WMS balance rows for one item (single call)."""
+    """Fallback desktop refresh — same row shape as refresh_item_stock_for_desktop."""
+    from printechs_wms.api.stock_balance_desktop import desktop_refresh_payload
     from printechs_wms.api.stock_balance_indexes import normalize_stock_balance_warehouse
 
     item_code = (item_code or "").strip()
@@ -181,16 +283,253 @@ def sync_item_stock_balances(item_code=None, warehouse=None, company=None, inclu
         limit=10000,
         offset=0,
     )
-    rows = result.get("rows") or []
-    total = sum(flt(r.get("qty")) for r in rows)
-    result.update(
+    return desktop_refresh_payload(
+        item_code=item_code,
+        company=company,
+        warehouse=warehouse,
+        raw_rows=result.get("rows") or [],
+        source="erp_live",
+        cleared_cartons=[],
+    )
+
+
+@frappe.whitelist(methods=["POST"])
+def release_wms_reserved_on_carton_close(
+    name=None,
+    item_code=None,
+    warehouse=None,
+    company=None,
+    location_id=None,
+    carton_id=None,
+    refresh_item=1,
+    include_zero=0,
+):
+    """
+    Zero ``reserved_qty`` when a pick/source carton is closed, then optionally refresh item stock.
+
+    Desktop/WMS should call this on carton close (or pass ``release_cartons`` on refresh).
+    """
+    from printechs_wms.api.stock_balance_desktop import release_wms_reserved_for_row
+    from printechs_wms.api.stock_balance_indexes import normalize_stock_balance_warehouse
+
+    warehouse = normalize_stock_balance_warehouse(warehouse)
+    company = (company or frappe.defaults.get_user_default("Company") or "").strip() or None
+    item_code = (item_code or "").strip()
+
+    released = release_wms_reserved_for_row(
+        name=(name or "").strip() or None,
+        item_code=item_code,
+        warehouse=warehouse,
+        company=company,
+        location_id=location_id,
+        carton_id=carton_id,
+    )
+    if not released.get("ok"):
+        frappe.throw(_("WMS Stock Balance row not found for this item/location/carton"))
+
+    frappe.db.commit()
+
+    out = {"ok": True, "released": released}
+    if cint(refresh_item) and item_code:
+        out["refresh"] = refresh_item_stock_for_desktop(
+            item_code=item_code,
+            warehouse=warehouse,
+            company=company,
+            include_zero=include_zero,
+        )
+    return out
+
+
+@frappe.whitelist(methods=["POST"])
+def update_wms_reserved_qty(
+    name=None,
+    reserved_qty=None,
+    item_code=None,
+    warehouse=None,
+    location_id=None,
+    carton_id=None,
+    company=None,
+):
+    """
+    Update ``WMS Stock Balance.reserved_qty`` after a pick (alternative to REST PUT).
+
+    Prefer ``name`` from GET WMS Stock Balance. Or match item + warehouse + location + carton.
+    Does not change ``qty``.
+    """
+    from printechs_wms.api.stock_balance_desktop import find_wms_balance_name
+    from printechs_wms.api.stock_balance_indexes import normalize_stock_balance_warehouse
+
+    reserved_qty = flt(reserved_qty)
+    doc_name = (name or "").strip()
+
+    if not doc_name:
+        item_code = (item_code or "").strip()
+        if not item_code:
+            frappe.throw(_("name or item_code is required"))
+        warehouse = normalize_stock_balance_warehouse(warehouse)
+        company = (company or frappe.defaults.get_user_default("Company") or "").strip()
+        if not warehouse or not (location_id or "").strip():
+            frappe.throw(_("warehouse and location_id are required when name is omitted"))
+        doc_name = find_wms_balance_name(
+            item_code=item_code,
+            warehouse=warehouse,
+            company=company,
+            location_id=location_id,
+            carton_id=carton_id,
+        )
+        if not doc_name:
+            frappe.throw(_("WMS Stock Balance row not found for this item/location/carton"))
+
+    frappe.db.set_value(
+        "WMS Stock Balance",
+        doc_name,
+        "reserved_qty",
+        reserved_qty,
+        update_modified=True,
+    )
+    frappe.db.commit()
+
+    row = frappe.get_doc("WMS Stock Balance", doc_name).as_dict()
+    return {
+        "ok": True,
+        "data": {
+            "name": row.get("name"),
+            "item_code": row.get("item_code"),
+            "warehouse": row.get("warehouse"),
+            "location": row.get("location"),
+            "bin_location": row.get("bin_location"),
+            "carton": row.get("carton"),
+            "carton_id": row.get("carton_id"),
+            "qty": flt(row.get("qty")),
+            "reserved_qty": flt(row.get("reserved_qty")),
+        },
+    }
+
+
+@frappe.whitelist(methods=["POST"])
+def bulk_update_wms_reserved_qty(updates=None):
+    """
+    Desktop: push pick reserved for multiple cartons after GET ``name`` keys.
+
+    ``updates``: JSON list of ``{name, reserved_qty}`` or form field ``updates``.
+    """
+    import json
+
+    if isinstance(updates, str):
+        updates = json.loads(updates) if updates.strip().startswith("[") else None
+    if not isinstance(updates, list):
+        raw = frappe.form_dict.get("updates")
+        if isinstance(raw, str):
+            updates = json.loads(raw)
+        elif isinstance(raw, list):
+            updates = raw
+        else:
+            updates = []
+
+    if not updates:
+        frappe.throw(_("updates list is required"))
+
+    results = []
+    for row in updates:
+        if not isinstance(row, dict):
+            continue
+        name = (row.get("name") or "").strip()
+        if not name:
+            continue
+        rq = flt(row.get("reserved_qty"))
+        if not frappe.db.exists("WMS Stock Balance", name):
+            results.append({"name": name, "ok": False, "error": "not_found"})
+            continue
+        frappe.db.set_value("WMS Stock Balance", name, "reserved_qty", rq, update_modified=True)
+        results.append({"name": name, "ok": True, "reserved_qty": rq})
+
+    frappe.db.commit()
+    return {"ok": True, "count": len(results), "results": results}
+
+
+@frappe.whitelist(allow_guest=True, methods=["POST", "GET"])
+def pull_stock_for_transaction(company=None, doctype=None, name=None, replace=1):
+    """
+    Return WMS balance rows touched by one submitted/cancelled STE, PR, or SR.
+    WMS API calls this in the background after the ERP document name exists.
+
+    Auth: Frappe ``Authorization: token <api_key>:<secret>`` (recommended), or Guest with
+    ``X-WMS-Integration-Key`` when WMS Inbound API Key is set in WMS Integration Settings.
+    """
+    from printechs_wms.api.wms_api_auth import ensure_wms_pull_api_access
+    from printechs_wms.api.stock_balance_transaction_pull import pull_stock_for_transaction_payload
+
+    ensure_wms_pull_api_access()
+
+    return pull_stock_for_transaction_payload(
         {
-            "ok": True,
-            "item_code": item_code,
-            "source": "erp_live",
-            "replace_local_cache": True,
-            "total_balance_qty": total,
-            "count": len(rows),
+            "company": company,
+            "doctype": doctype,
+            "name": name,
+            "replace": replace,
         }
     )
-    return result
+
+
+@frappe.whitelist(methods=["POST", "GET"])
+def pull_stock_transactions_for_wms(
+    company=None,
+    from_date=None,
+    to_date=None,
+    doctypes=None,
+    known_names=None,
+    include_cancelled=1,
+    include_submitted=1,
+    replace=1,
+    page_size=200,
+    start=0,
+):
+    """
+    Batch transaction pull for Desktop schedule / Pull from ERPNext.
+    """
+    from printechs_wms.api.stock_balance_transaction_pull import pull_stock_transactions_for_wms_payload
+
+    return pull_stock_transactions_for_wms_payload(
+        {
+            "company": company,
+            "from_date": from_date,
+            "to_date": to_date,
+            "doctypes": doctypes,
+            "known_names": known_names,
+            "include_cancelled": include_cancelled,
+            "include_submitted": include_submitted,
+            "replace": replace,
+            "page_size": page_size,
+            "start": start,
+        }
+    )
+
+
+@frappe.whitelist()
+def get_wms_erp_stock_variance(
+    company=None,
+    warehouse=None,
+    item_code=None,
+    only_mismatch=1,
+    min_variance=0.0001,
+    limit=500,
+):
+    """List items where sum(WMS Stock Balance) != ERP Bin qty."""
+    from printechs_wms.api.wms_erp_stock_variance import get_wms_erp_stock_variance as _fn
+
+    return _fn(
+        company=company,
+        warehouse=warehouse,
+        item_code=item_code,
+        only_mismatch=only_mismatch,
+        min_variance=min_variance,
+        limit=limit,
+    )
+
+
+@frappe.whitelist()
+def get_item_wms_erp_variance(item_code=None, warehouse=None, company=None):
+    """Single-item WMS vs ERP check with bin/carton lines."""
+    from printechs_wms.api.wms_erp_stock_variance import get_item_wms_erp_variance as _fn
+
+    return _fn(item_code=item_code, warehouse=warehouse, company=company)

@@ -140,22 +140,23 @@ after_migrate = ["printechs_wms.patches.repair_wms_integration_settings_doctype.
 # Hook on document methods and events
 
 doc_events = {
-	"Purchase Receipt": {
-		"on_submit": "printechs_wms.api.asn_partial_purchase_receipt.on_purchase_receipt_submit",
-		"on_cancel": "printechs_wms.api.asn_partial_purchase_receipt.on_purchase_receipt_cancel",
-	},
-}
-
-
-doc_events = {
+    "Purchase Receipt": {
+        "on_submit": "printechs_wms.api.asn_partial_purchase_receipt.on_purchase_receipt_submit",
+        "on_cancel": "printechs_wms.api.asn_partial_purchase_receipt.on_purchase_receipt_cancel",
+    },
+    "Stock Entry": {
+        "validate": "printechs_wms.api.stock_entry_wms_hooks.validate_stock_entry_wms_policy",
+        "before_cancel": "printechs_wms.api.stock_entry_wms_hooks.before_stock_entry_cancel",
+        "on_cancel": "printechs_wms.api.stock_entry_wms_hooks.on_stock_entry_cancel",
+    },
     "Item": {
-        "before_save": "printechs_wms.api.item.update_custom_wms_modified"
+        "before_save": "printechs_wms.api.item.update_custom_wms_modified",
     },
     "Warehouse": {
-        "before_save": "printechs_wms.api.warehouse.update_custom_wms_modified"
+        "before_save": "printechs_wms.api.warehouse.update_custom_wms_modified",
     },
     "User": {
-        "before_save": "printechs_wms.api.user.update_custom_wms_modified"
+        "before_save": "printechs_wms.api.user.update_custom_wms_modified",
     },
     "Has Role": {
         "after_insert": "printechs_wms.api.user.touch_user_wms_modified_from_has_role",
@@ -164,6 +165,8 @@ doc_events = {
 }
 
 doctype_js = {
+  "Item": "public/js/item_wms_stock_drilldown.js",
+  "Stock Entry": "public/js/stock_entry_wms_restrict.js",
   "WMS Transfer Order": "public/js/wms_transfer_order.js",
   "WMS Integration Settings": "public/js/wms_integration_settings.js",
 }
