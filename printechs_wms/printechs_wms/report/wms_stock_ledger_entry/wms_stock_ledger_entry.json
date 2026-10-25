@@ -17,7 +17,7 @@
   "owner": "Administrator",
   "prepared_report": 0,
   "ref_doctype": "WMS Stock Ledger Entry",
-  "reference_report": "WMS Stock Ledger",
+  "reference_report": "",
   "report_name": "WMS Stock Ledger Entry",
   "report_type": "Script Report",
   "roles": [

@@ -7,21 +7,29 @@
  "editable_grid": 1,
  "engine": "InnoDB",
  "field_order": [
+  "section_main",
   "posting_datetime",
-  "item_code",
-  "carton",
-  "qty_change",
-  "voucher_name",
-  "wms_txn_id",
-  "column_break_kxvv",
-  "company",
-  "location",
   "event_type",
-  "voucher_doctype",
+  "item_code",
+  "company",
+  "column_break_kxvv",
+  "location",
+  "carton",
+  "section_qty",
+  "qty_change",
   "qty_after",
+  "section_ref",
+  "wms_txn_id",
+  "voucher_doctype",
+  "voucher_name",
   "remarks"
  ],
  "fields": [
+  {
+   "fieldname": "section_main",
+   "fieldtype": "Section Break",
+   "label": "Movement"
+  },
   {
    "fieldname": "posting_datetime",
    "fieldtype": "Datetime",
@@ -56,25 +64,39 @@
   {
    "fieldname": "carton",
    "fieldtype": "Data",
+   "in_list_view": 1,
    "label": "Carton"
+  },
+  {
+   "fieldname": "section_qty",
+   "fieldtype": "Section Break",
+   "label": "Quantities"
   },
   {
    "fieldname": "qty_change",
    "fieldtype": "Float",
+   "in_list_view": 1,
    "label": "Qty Change",
    "reqd": 1
   },
   {
    "fieldname": "qty_after",
    "fieldtype": "Float",
+   "in_list_view": 1,
    "label": "Qty After"
   },
   {
    "fieldname": "event_type",
    "fieldtype": "Select",
+   "in_list_view": 1,
    "label": "Event Type",
    "options": "Receive\nPutaway\nTransfer\nPick\nCycleCount\nAdjust",
    "reqd": 1
+  },
+  {
+   "fieldname": "section_ref",
+   "fieldtype": "Section Break",
+   "label": "Reference"
   },
   {
    "fieldname": "voucher_doctype",
@@ -89,6 +111,7 @@
   {
    "fieldname": "wms_txn_id",
    "fieldtype": "Data",
+   "in_list_view": 1,
    "label": "WMS Txn ID",
    "unique": 1
   },
@@ -126,7 +149,7 @@
  ],
  "row_format": "Dynamic",
  "rows_threshold_for_grid_search": 20,
- "sort_field": "modified",
+ "sort_field": "posting_datetime",
  "sort_order": "DESC",
  "states": []
 }

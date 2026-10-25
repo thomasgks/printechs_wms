@@ -169,6 +169,11 @@ doctype_js = {
   "Stock Entry": "public/js/stock_entry_wms_restrict.js",
   "WMS Transfer Order": "public/js/wms_transfer_order.js",
   "WMS Integration Settings": "public/js/wms_integration_settings.js",
+  "WMS Stock Ledger Entry": "public/js/wms_stock_ledger_entry.js",
+}
+
+doctype_list_js = {
+  "WMS Stock Ledger Entry": "public/js/wms_stock_ledger_entry_list.js",
 }
 
 

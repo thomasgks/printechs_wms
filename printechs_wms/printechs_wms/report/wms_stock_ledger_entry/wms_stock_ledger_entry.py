@@ -29,7 +29,7 @@ def _build_where(filters: dict):
     params = {}
 
     # main filters
-    for k in ("item_code", "event_type", "location", "carton"):
+    for k in ("item_code", "event_type", "location", "carton", "company"):
         v = filters.get(k)
         if v:
             where.append(f"`tabWMS Stock Ledger Entry`.`{k}` = %({k})s")
@@ -68,9 +68,10 @@ def get_log_columns():
         {"label": "Carton", "fieldname": "carton", "fieldtype": "Data", "width": 170},
         {"label": "Qty Change", "fieldname": "qty_change", "fieldtype": "Float", "width": 110},
         {"label": "Qty After", "fieldname": "qty_after", "fieldtype": "Float", "width": 110},
-        {"label": "Event Type", "fieldname": "event_type", "fieldtype": "Data", "width": 130},
-        {"label": "WMS Txn ID", "fieldname": "wms_txn_id", "fieldtype": "Data", "width": 180},
-        {"label": "Remarks", "fieldname": "remarks", "fieldtype": "Data", "width": 260},
+        {"label": "Event Type", "fieldname": "event_type", "fieldtype": "Data", "width": 110},
+        {"label": "Voucher", "fieldname": "voucher_name", "fieldtype": "Dynamic Link", "options": "voucher_doctype", "width": 160},
+        {"label": "WMS Txn ID", "fieldname": "wms_txn_id", "fieldtype": "Data", "width": 160},
+        {"label": "Remarks", "fieldname": "remarks", "fieldtype": "Data", "width": 220},
     ]
 
 
@@ -87,6 +88,8 @@ def get_log_data(filters):
             `tabWMS Stock Ledger Entry`.`qty_change`,
             `tabWMS Stock Ledger Entry`.`qty_after`,
             `tabWMS Stock Ledger Entry`.`event_type`,
+            `tabWMS Stock Ledger Entry`.`voucher_doctype`,
+            `tabWMS Stock Ledger Entry`.`voucher_name`,
             `tabWMS Stock Ledger Entry`.`wms_txn_id`,
             `tabWMS Stock Ledger Entry`.`remarks`
         FROM `tabWMS Stock Ledger Entry`

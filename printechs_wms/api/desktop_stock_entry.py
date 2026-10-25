@@ -7,7 +7,7 @@ from frappe import _
 from frappe.utils import nowdate, nowtime, getdate
 
 
-API_VERSION = "desktop_stock_entry_v4_historical_push"
+API_VERSION = "desktop_stock_entry_v5_pick_lines_compat"
 
 
 def _cstr(v) -> str:
@@ -126,9 +126,17 @@ def create_stock_entry_from_transfer_carton(payload=None):
     if not company:
         frappe.throw(_("company is required"))
 
-    items = payload.get("items") or []
-    if not items or not isinstance(items, list):
-        frappe.throw(_("items cannot be empty and must be a list"))
+    from printechs_wms.api.wms_stock_movement import ste_summary_items_from_payload
+
+    ste_items = ste_summary_items_from_payload(payload)
+    if not ste_items:
+        frappe.throw(
+            _(
+                "items or pick_lines is required. "
+                "Send items (one row per SKU) and/or pick_lines (one row per floor pick)."
+            )
+        )
+    items = ste_items
 
     # Warehouses (name or code)
     from_wh = _resolve_warehouse(payload.get("from_warehouse"), payload.get("from_warehouse_code"))
@@ -204,13 +212,16 @@ def create_stock_entry_from_transfer_carton(payload=None):
             d.source_carton = source_carton
 
     from printechs_wms.api.stock_entry_material_request import apply_material_request_to_stock_entry
-    from printechs_wms.api.wms_stock_movement import validate_transfer_out_items
+    from printechs_wms.api.wms_stock_movement import (
+        resolve_transfer_out_items,
+        validate_bin_locations_for_transfer,
+        validate_transfer_out_items,
+        wms_transfer_carton_risk_hint,
+    )
 
-    validate_transfer_out_items(items)
-
-    from printechs_wms.api.wms_stock_movement import validate_bin_locations_for_transfer
-
-    validate_bin_locations_for_transfer(items, from_wh)
+    wms_items, wms_items_source = resolve_transfer_out_items(payload)
+    validate_transfer_out_items(wms_items)
+    validate_bin_locations_for_transfer(wms_items, from_wh)
     if material_request and not transfer_carton_id:
         frappe.throw(_("transfer_carton_id is required for Material Request dispatch"))
 
@@ -249,7 +260,7 @@ def create_stock_entry_from_transfer_carton(payload=None):
     wms_result = apply_transfer_out(
         company=company,
         from_warehouse=from_wh,
-        items=items,
+        items=wms_items,
         voucher_doctype="Stock Entry",
         voucher_name=se.name,
         external_ref=external_ref or se.name,
@@ -258,6 +269,9 @@ def create_stock_entry_from_transfer_carton(payload=None):
         material_request=material_request,
         allow_historical=True,
     )
+    wms_result["wms_items_source"] = wms_items_source
+    wms_result["wms_line_count"] = len(wms_items or [])
+    wms_warning = wms_transfer_carton_risk_hint(payload, wms_items_source)
 
     if submit_flag and se.docstatus == 0:
         finalize_mr_transfer_stock_entry(se.name)
@@ -278,6 +292,7 @@ def create_stock_entry_from_transfer_carton(payload=None):
         "material_request": (mr_link or {}).get("material_request") or material_request or None,
         "material_request_header": mr_link,
         "wms": wms_result,
+        "wms_warning": wms_warning,
         "resolved": {
             "from_warehouse": from_wh,
             "to_warehouse": to_wh,

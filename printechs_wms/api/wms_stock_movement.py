@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+from collections import defaultdict
+
 import frappe
 from frappe import _
 from frappe.utils import flt, now_datetime, cstr
@@ -92,6 +94,137 @@ def normalize_out_line(row: dict) -> dict:
         "location": _first_key(row, LOCATION_KEYS),
         "carton": _first_key(row, CARTON_KEYS) or None,
     }
+
+
+PICK_LINE_PAYLOAD_KEYS = ("pick_lines", "packed_lines", "wms_pick_lines", "floor_pick_lines")
+
+
+def _qty_by_item_code(rows) -> dict[str, float]:
+    totals: dict[str, float] = defaultdict(float)
+    for raw in rows or []:
+        if not isinstance(raw, dict):
+            continue
+        line = normalize_out_line(raw)
+        if line["item_code"] and line["qty"] > 0:
+            totals[line["item_code"]] += line["qty"]
+    return dict(totals)
+
+
+def payload_has_pick_lines(payload: dict | None) -> bool:
+    payload = payload or {}
+    for key in PICK_LINE_PAYLOAD_KEYS:
+        raw = payload.get(key)
+        if isinstance(raw, list) and raw:
+            return True
+        if isinstance(raw, str) and raw.strip():
+            return True
+    return False
+
+
+def _parse_pick_line_list(payload: dict) -> list[dict]:
+    for key in PICK_LINE_PAYLOAD_KEYS:
+        raw = payload.get(key)
+        if raw is None:
+            continue
+        if isinstance(raw, str):
+            try:
+                raw = frappe.parse_json(raw)
+            except Exception:
+                continue
+        if isinstance(raw, list) and raw:
+            return [r for r in raw if isinstance(r, dict)]
+    return []
+
+
+def validate_pick_lines_match_summary(pick_lines: list, summary_items: list, *, label: str = "items") -> None:
+    """Ensure floor pick lines sum to the same qty per item as STE/summary rows."""
+    pick_totals = _qty_by_item_code(pick_lines)
+    summary_totals = _qty_by_item_code(summary_items)
+    if not summary_totals:
+        frappe.throw(_("{0} is required to validate pick lines").format(label))
+
+    errors = []
+    for item_code, ste_qty in summary_totals.items():
+        pick_qty = flt(pick_totals.get(item_code))
+        if abs(pick_qty - ste_qty) > 1e-6:
+            errors.append(
+                _("item {0}: pick_lines total {1} does not match {2} total {3}").format(
+                    item_code, pick_qty, label, ste_qty
+                )
+            )
+    for item_code in pick_totals:
+        if item_code not in summary_totals:
+            errors.append(_("item {0}: pick_lines has no matching {1} row").format(item_code, label))
+
+    if errors:
+        frappe.throw("<br>".join(errors), title=_("pick_lines qty mismatch"))
+
+
+def resolve_transfer_out_items(payload: dict) -> tuple[list[dict], str]:
+    """
+    Rows for apply_transfer_out.
+
+    Prefer explicit pick_lines (one row per floor pick). Fall back to payload items when
+    each row already has location + carton (e.g. MR dispatch append).
+    """
+    payload = payload or {}
+    pick_lines = _parse_pick_line_list(payload)
+    summary = payload.get("items") or []
+
+    if pick_lines:
+        if summary:
+            validate_pick_lines_match_summary(pick_lines, summary, label="items")
+        return pick_lines, "pick_lines"
+
+    items = summary if isinstance(summary, list) else []
+    if not items:
+        return [], "empty"
+
+    by_item: dict[str, list[dict]] = defaultdict(list)
+    for raw in items:
+        if not isinstance(raw, dict):
+            continue
+        line = normalize_out_line(raw)
+        if line["item_code"] and line["qty"] > 0:
+            by_item[line["item_code"]].append(line)
+
+    multi_carton = any(len(lines) > 1 for lines in by_item.values())
+    if multi_carton:
+        return items, "items_multi_carton"
+
+    return items, "items"
+
+
+def ste_summary_items_from_payload(payload: dict) -> list[dict]:
+    """One row per item_code for Stock Entry (from items summary or aggregated pick_lines)."""
+    payload = payload or {}
+    raw_items = payload.get("items") or []
+    if isinstance(raw_items, list) and raw_items:
+        totals = _qty_by_item_code(raw_items)
+        return [{"item_code": code, "qty": qty} for code, qty in sorted(totals.items()) if qty > 0]
+
+    pick_lines = _parse_pick_line_list(payload)
+    if pick_lines:
+        totals = _qty_by_item_code(pick_lines)
+        return [{"item_code": code, "qty": qty} for code, qty in sorted(totals.items()) if qty > 0]
+
+    return []
+
+
+def wms_transfer_carton_risk_hint(payload: dict, wms_items_source: str) -> str | None:
+    """Advisory when legacy single-row-per-SKU may post all qty from one carton."""
+    if wms_items_source in ("pick_lines", "items_multi_carton"):
+        return None
+    payload = payload or {}
+    if not cstr(payload.get("material_request")).strip():
+        return None
+    by_item = _qty_by_item_code(payload.get("items") or [])
+    if any(flt(q) > 1 for q in by_item.values()) and not payload_has_pick_lines(payload):
+        return _(
+            "Dispatch used summary items only (no pick_lines). "
+            "Send pick_lines for correct carton-level WMS ledger."
+        )
+    return None
 
 
 def validate_transfer_out_items(items, *, require_carton: bool = True) -> None:
@@ -671,26 +804,67 @@ def apply_transfer_in(
     return {"ok": True, "skipped": False, "lines": applied}
 
 
-def reconcile_stock_entry_transfer(stock_entry_name: str, *, dry_run: bool = False) -> dict:
-    """Apply missing WMS transfer-out rows for an existing submitted Stock Entry."""
-    se = frappe.get_doc("Stock Entry", stock_entry_name)
-    if int(se.docstatus or 0) != 1:
-        return {"ok": False, "error": "not_submitted", "stock_entry": stock_entry_name}
-
-    if ledger_applied_for_voucher("Stock Entry", stock_entry_name):
-        return {"ok": True, "skipped": True, "reason": "ledger_exists", "stock_entry": stock_entry_name}
-
+def _stock_entry_source_items(se) -> tuple[str | None, str | None, list[dict]]:
     items = []
     from_wh = None
     to_wh = None
     for row in se.items or []:
         from_wh = from_wh or row.s_warehouse
         to_wh = to_wh or row.t_warehouse
-        items.append({"item_code": row.item_code, "qty": row.qty})
+        items.append({"item_code": row.item_code, "qty": flt(row.qty)})
+    return from_wh, to_wh, items
 
+
+def _stock_entry_wms_erp_gaps(company: str, from_wh: str, items: list[dict]) -> list[dict]:
+    gaps = []
+    for row in items:
+        item_code = row["item_code"]
+        wms_total = get_wms_warehouse_total(company, from_wh, item_code)
+        erp_qty = get_erp_bin_qty(item_code, from_wh)
+        gaps.append(
+            {
+                "item_code": item_code,
+                "transfer_qty": flt(row["qty"]),
+                "wms_total": wms_total,
+                "erp_bin": erp_qty,
+                "wms_excess": max(0.0, wms_total - erp_qty),
+                "wms_short": max(0.0, erp_qty - wms_total),
+            }
+        )
+    return gaps
+
+
+def _erp_align_qty_already_applied(stock_entry_name: str, item_code: str) -> float:
+    """Qty already removed from WMS floor via ERP_ALIGN rows for this Stock Entry line item."""
+    return abs(
+        flt(
+            frappe.db.sql(
+                """
+                SELECT IFNULL(SUM(qty_change), 0)
+                FROM `tabWMS Stock Ledger Entry`
+                WHERE voucher_doctype = 'Stock Entry'
+                  AND voucher_name = %s
+                  AND item_code = %s
+                  AND IFNULL(wms_txn_id, '') LIKE %s
+                  AND qty_change < 0
+                """,
+                (stock_entry_name, item_code, f"{stock_entry_name}:ERP_ALIGN:%"),
+            )[0][0]
+        )
+    )
+
+
+def reconcile_stock_entry_transfer(stock_entry_name: str, *, dry_run: bool = False) -> dict:
+    """Apply missing WMS transfer-out rows for an existing submitted Stock Entry."""
+    se = frappe.get_doc("Stock Entry", stock_entry_name)
+    if int(se.docstatus or 0) != 1:
+        return {"ok": False, "error": "not_submitted", "stock_entry": stock_entry_name}
+
+    from_wh, to_wh, items = _stock_entry_source_items(se)
     if not from_wh or not items:
         return {"ok": False, "error": "no_items", "stock_entry": stock_entry_name}
 
+    ledger_exists = ledger_applied_for_voucher("Stock Entry", stock_entry_name)
     result = {
         "ok": True,
         "stock_entry": stock_entry_name,
@@ -698,24 +872,15 @@ def reconcile_stock_entry_transfer(stock_entry_name: str, *, dry_run: bool = Fal
         "to_warehouse": to_wh,
         "item_count": len(items),
         "dry_run": dry_run,
+        "ledger_exists": ledger_exists,
     }
 
     if dry_run:
-        gaps = []
-        for row in items:
-            wms_total = get_wms_warehouse_total(se.company, from_wh, row["item_code"])
-            erp_qty = get_erp_bin_qty(row["item_code"], from_wh)
-            gaps.append(
-                {
-                    "item_code": row["item_code"],
-                    "transfer_qty": flt(row["qty"]),
-                    "wms_total": wms_total,
-                    "erp_bin": erp_qty,
-                    "wms_excess": max(0, wms_total - erp_qty),
-                }
-            )
-        result["gaps"] = gaps
+        result["gaps"] = _stock_entry_wms_erp_gaps(se.company, from_wh, items)
         return result
+
+    if ledger_exists:
+        return {**result, "skipped": True, "reason": "ledger_exists"}
 
     return {
         "ok": False,
@@ -726,6 +891,92 @@ def reconcile_stock_entry_transfer(stock_entry_name: str, *, dry_run: bool = Fal
             "Auto warehouse pick is disabled."
         ),
     }
+
+
+def align_wms_floor_to_erp_for_stock_entry(stock_entry_name: str, *, dry_run: bool = True) -> dict:
+    """
+    Reduce WMS floor on the Stock Entry source warehouse when it exceeds ERP Bin (post-transfer drift).
+
+    Does not change ERP Bin. Idempotent per Stock Entry + item via wms_txn_id prefix ERP_ALIGN.
+    """
+    se = frappe.get_doc("Stock Entry", stock_entry_name)
+    if int(se.docstatus or 0) != 1:
+        return {"ok": False, "error": "not_submitted", "stock_entry": stock_entry_name}
+
+    from_wh, to_wh, items = _stock_entry_source_items(se)
+    if not from_wh or not items:
+        return {"ok": False, "error": "no_items", "stock_entry": stock_entry_name}
+
+    gaps = _stock_entry_wms_erp_gaps(se.company, from_wh, items)
+    plan = []
+    applied = []
+
+    for gap in gaps:
+        item_code = gap["item_code"]
+        excess = flt(gap["wms_excess"])
+        already = _erp_align_qty_already_applied(stock_entry_name, item_code)
+        remaining = max(0.0, excess - already)
+        entry = {**gap, "align_already_applied": already, "align_remaining": remaining}
+        plan.append(entry)
+        if remaining <= 1e-9:
+            continue
+        if dry_run:
+            continue
+
+        line_index = 0
+        for row in _balance_rows_for_item(se.company, from_wh, item_code):
+            if remaining <= 1e-9:
+                break
+            take = min(flt(row.qty), remaining)
+            if take <= 1e-9:
+                continue
+            txn_id = f"{stock_entry_name}:ERP_ALIGN:{item_code}:{row.location}:{row.carton or ''}:{line_index}"
+            line_index += 1
+            applied.append(
+                apply_line_movement(
+                    company=se.company,
+                    warehouse=from_wh,
+                    item_code=item_code,
+                    location=row.location,
+                    carton=row.carton or None,
+                    qty_delta=-take,
+                    event_type=_pick_allowed_event_type("Adjust"),
+                    voucher_doctype="Stock Entry",
+                    voucher_name=stock_entry_name,
+                    txn_id=txn_id,
+                    remarks=_("Align WMS floor to ERP Bin after {0}").format(stock_entry_name),
+                )
+            )
+            remaining -= take
+
+        if remaining > 1e-9:
+            frappe.throw(
+                _("Cannot align {0}: {1} qty still exceeds ERP Bin after picks").format(item_code, remaining)
+            )
+
+    out = {
+        "ok": True,
+        "stock_entry": stock_entry_name,
+        "from_warehouse": from_wh,
+        "to_warehouse": to_wh,
+        "dry_run": dry_run,
+        "plan": plan,
+    }
+    if not dry_run:
+        out["applied"] = applied
+        out["applied_count"] = len(applied)
+        out["gaps_after"] = _stock_entry_wms_erp_gaps(se.company, from_wh, items)
+    return out
+
+
+@frappe.whitelist(methods=["POST"])
+def align_wms_floor_to_erp_for_stock_entry_api(stock_entry_name=None, dry_run=1):
+    """HTTP/bench entry: align WMS floor to ERP Bin for a submitted transfer Stock Entry."""
+    stock_entry_name = cstr(stock_entry_name).strip()
+    if not stock_entry_name:
+        frappe.throw(_("stock_entry_name is required"))
+    dry_run = bool(int(dry_run or 0))
+    return align_wms_floor_to_erp_for_stock_entry(stock_entry_name, dry_run=dry_run)
 
 
 def _warehouse_for_wms_ledger_row(company: str, item_code: str, location: str, carton: str | None) -> str | None:
