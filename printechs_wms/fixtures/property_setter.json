@@ -205,7 +205,7 @@
   "property": "field_order",
   "property_type": "Data",
   "row_name": null,
-  "value": "[\"section_break_8spu\", \"naming_series\", \"expected_arrival\", \"supplier\", \"shipment_date\", \"purchase_order\", \"status\", \"currency\", \"total_amount\", \"column_break_yrht\", \"shipment_type\", \"airway_bill\", \"total_ctn\", \"total_shipped_qty\", \"total_received_qty\", \"opened_by\", \"conversion_rate\", \"total_amount_sar\", \"section_break_ugit\", \"items\", \"section_break_mqio\", \"purchase_receipt\", \"wms_exported_by\", \"opened_on\", \"default_receiving_warehouse_code\", \"custom_column_break_0krmc\", \"wms_exported_on\", \"wms_ref\", \"default_receiving_warehouse_name\", \"tab_2_tab\", \"wms_reserved_on\", \"wms_reserved_by\", \"amended_from\", \"custom_is_locked\", \"locked_on\", \"wms_export_status\", \"remarks\", \"locked_by\"]"
+  "value": "[\"section_break_8spu\", \"naming_series\", \"wms_created_on\", \"wms_modified_on\", \"expected_arrival\", \"supplier\", \"supplier_code\", \"shipment_number\", \"shipment_date\", \"purchase_order\", \"status\", \"currency\", \"total_amount\", \"column_break_yrht\", \"shipment_type\", \"airway_bill\", \"total_ctn\", \"total_shipped_qty\", \"total_received_qty\", \"opened_by\", \"opened_on\", \"conversion_rate\", \"total_amount_sar\", \"default_receiving_warehouse_code\", \"default_receiving_warehouse_name\", \"section_break_ugit\", \"items\", \"connections_tab\", \"wms_connections_section\", \"purchase_receipt\", \"column_break_wms_conn\", \"more_info_tab\", \"wms_ref\", \"wms_exported_by\", \"wms_exported_on\", \"wms_export_status\", \"wms_reserved_by\", \"wms_reserved_on\", \"custom_is_locked\", \"locked_by\", \"locked_on\", \"amended_from\", \"remarks\"]"
  },
  {
   "default_value": null,
@@ -221,7 +221,7 @@
   "property": "field_order",
   "property_type": "Data",
   "row_name": null,
-  "value": "[\"naming_series\", \"asn\", \"from_warehouse\", \"prepared_by\", \"total_allocated_qty\", \"custom_column_break_lycwp\", \"to_title\", \"required_date\", \"from_warehouse_code\", \"items_count\", \"status\", \"section_items\", \"items\", \"remarks\", \"amended_from\"]"
+  "value": "[\"naming_series\", \"wms_created_on\", \"wms_modified_on\", \"to_title\", \"asn\", \"from_warehouse_code\", \"from_warehouse\", \"prepared_by\", \"required_date\", \"status\", \"total_allocated_qty\", \"items_count\", \"section_showroom_matrix\", \"showroom_matrix_html\", \"section_items\", \"items\", \"connections_tab\", \"wms_connections_section\", \"more_info_tab\", \"remarks\", \"amended_from\"]"
  },
  {
   "default_value": null,

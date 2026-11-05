@@ -254,6 +254,9 @@ def validate_bin_locations_for_transfer(items, from_warehouse: str) -> None:
     """Ensure each line's bin resolves to an existing WMS Bin Location for the from warehouse."""
     if not items:
         return
+    from printechs_wms.api.stock_balance_indexes import normalize_stock_balance_warehouse, warehouses_same
+
+    from_warehouse = normalize_stock_balance_warehouse(from_warehouse) or from_warehouse
     bad = []
     for raw in items:
         line = normalize_out_line(raw)
@@ -271,7 +274,7 @@ def validate_bin_locations_for_transfer(items, from_warehouse: str) -> None:
             )
             continue
         wh = frappe.db.get_value(BIN_LOCATION_DT, resolved, "erp_warehouse")
-        if wh and from_warehouse and wh != from_warehouse:
+        if wh and from_warehouse and not warehouses_same(wh, from_warehouse):
             bad.append(
                 _("item {0}: bin {1} belongs to warehouse {2}, not {3}").format(
                     line["item_code"], resolved, wh, from_warehouse
@@ -329,14 +332,12 @@ def _balance_filters(company, warehouse, item_code, location, carton):
 
 def _get_balance_row(company, warehouse, item_code, location, carton):
     if carton:
-        name = frappe.db.get_value(
+        return frappe.db.get_value(
             BALANCE_DT,
             {"company": company, "warehouse": warehouse, "item_code": item_code, "location": location, "carton": carton},
             ["name", "qty"],
             as_dict=True,
         )
-        if name:
-            return name
     rows = frappe.get_all(
         BALANCE_DT,
         filters={"company": company, "warehouse": warehouse, "item_code": item_code, "location": location, "carton": ["in", ["", None]]},
@@ -977,6 +978,124 @@ def align_wms_floor_to_erp_for_stock_entry_api(stock_entry_name=None, dry_run=1)
         frappe.throw(_("stock_entry_name is required"))
     dry_run = bool(int(dry_run or 0))
     return align_wms_floor_to_erp_for_stock_entry(stock_entry_name, dry_run=dry_run)
+
+
+def _item_erp_align_qty_already_applied(item_code: str, warehouse: str) -> float:
+    prefix = f"ITEM_ALIGN:{item_code}:{warehouse}:"
+    return abs(
+        flt(
+            frappe.db.sql(
+                """
+                SELECT IFNULL(SUM(qty_change), 0)
+                FROM `tabWMS Stock Ledger Entry`
+                WHERE item_code = %s
+                  AND IFNULL(wms_txn_id, '') LIKE %s
+                  AND qty_change < 0
+                """,
+                (item_code, prefix + "%"),
+            )[0][0]
+        )
+    )
+
+
+def align_wms_floor_to_erp_for_item(
+    company: str,
+    warehouse: str,
+    item_code: str,
+    *,
+    dry_run: bool = True,
+) -> dict:
+    """
+    When WMS floor total exceeds ERP Bin, reduce bin/carton balances until totals match.
+
+    Does not change ERP. Idempotent via wms_txn_id prefix ITEM_ALIGN:{item}:{warehouse}:...
+    """
+    company = cstr(company).strip()
+    warehouse = cstr(warehouse).strip()
+    item_code = cstr(item_code).strip()
+    if not (company and warehouse and item_code):
+        frappe.throw(_("company, warehouse, and item_code are required"))
+
+    wms_total = get_wms_warehouse_total(company, warehouse, item_code)
+    erp_qty = get_erp_bin_qty(item_code, warehouse)
+    excess = max(0.0, wms_total - erp_qty)
+    short = max(0.0, erp_qty - wms_total)
+    already = _item_erp_align_qty_already_applied(item_code, warehouse)
+    remaining = max(0.0, excess - already)
+
+    plan = {
+        "item_code": item_code,
+        "warehouse": warehouse,
+        "wms_total": wms_total,
+        "erp_bin": erp_qty,
+        "wms_excess": excess,
+        "wms_short": short,
+        "align_already_applied": already,
+        "align_remaining": remaining,
+    }
+
+    if excess <= 1e-9 and short <= 1e-9:
+        return {"ok": True, "dry_run": dry_run, "aligned": True, "plan": plan, "message": _("Already matches ERP Bin")}
+
+    if short > 1e-9:
+        return {
+            "ok": False,
+            "error": "wms_short",
+            "dry_run": dry_run,
+            "plan": plan,
+            "message": _(
+                "ERP Bin ({0}) is higher than WMS floor ({1}). Add floor stock via receipt, transfer in, or cycle count — not auto-reduced."
+            ).format(erp_qty, wms_total),
+        }
+
+    if remaining <= 1e-9:
+        return {"ok": True, "dry_run": dry_run, "aligned": True, "plan": plan, "message": _("Align moves already applied")}
+
+    if dry_run:
+        return {"ok": True, "dry_run": True, "plan": plan, "would_reduce_qty": remaining}
+
+    applied = []
+    line_index = 0
+    voucher_name = f"ITEM-ALIGN-{item_code}"
+    for row in _balance_rows_for_item(company, warehouse, item_code):
+        if remaining <= 1e-9:
+            break
+        take = min(flt(row.qty), remaining)
+        if take <= 1e-9:
+            continue
+        txn_id = f"ITEM_ALIGN:{item_code}:{warehouse}:{row.location}:{row.carton or ''}:{line_index}"
+        line_index += 1
+        applied.append(
+            apply_line_movement(
+                company=company,
+                warehouse=warehouse,
+                item_code=item_code,
+                location=row.location,
+                carton=row.carton or None,
+                qty_delta=-take,
+                event_type=_pick_allowed_event_type("Adjust"),
+                voucher_doctype="Item",
+                voucher_name=voucher_name,
+                txn_id=txn_id,
+                remarks=_("Align WMS floor to ERP Bin ({0} in {1})").format(item_code, warehouse),
+            )
+        )
+        remaining -= take
+
+    if remaining > 1e-9:
+        frappe.throw(
+            _("Cannot align {0}: {1} qty still on WMS floor after picks").format(item_code, remaining)
+        )
+
+    return {
+        "ok": True,
+        "dry_run": False,
+        "plan": plan,
+        "applied": applied,
+        "applied_count": len(applied),
+        "wms_total_after": get_wms_warehouse_total(company, warehouse, item_code),
+        "erp_bin": get_erp_bin_qty(item_code, warehouse),
+    }
 
 
 def _warehouse_for_wms_ledger_row(company: str, item_code: str, location: str, carton: str | None) -> str | None:

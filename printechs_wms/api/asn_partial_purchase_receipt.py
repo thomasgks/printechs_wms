@@ -143,9 +143,13 @@ def _create_draft_pr(asn_no: str, warehouse: str, grouped: dict, batch_ref: str)
 	pr.posting_date = getdate(now_datetime())
 	_set_if_exists(pr, "set_warehouse", warehouse)
 
-	shipment_no = _resolve_shipment_no_from_asn(asn_no)
-	if shipment_no:
-		_set_if_exists(pr, "custom_shipment_no", shipment_no)
+	from printechs_wms.api.asn_to_purchase_receipt import (
+		_apply_shipment_from_asn_to_pr_header,
+		_shipment_value_for_pr_item,
+	)
+
+	_apply_shipment_from_asn_to_pr_header(pr, asn_no)
+	item_shipment = _shipment_value_for_pr_item(asn_no)
 
 	purchase_order = frappe.db.get_value(ASN_DOCTYPE, asn_no, "purchase_order")
 	if purchase_order:
@@ -162,8 +166,8 @@ def _create_draft_pr(asn_no: str, warehouse: str, grouped: dict, batch_ref: str)
 			"warehouse": warehouse,
 			"rate": g.get("rate") or 0,
 		}
-		if shipment_no and _has_field("Purchase Receipt Item", "shipment_no"):
-			item_row["shipment_no"] = shipment_no
+		if item_shipment:
+			item_row["shipment_no"] = item_shipment
 		pr.append("items", item_row)
 
 	try:
@@ -173,6 +177,10 @@ def _create_draft_pr(asn_no: str, warehouse: str, grouped: dict, batch_ref: str)
 
 	pr.flags.ignore_mandatory = True
 	pr.insert()
+
+	from printechs_wms.utils.wms_document_links import link_purchase_receipt_to_wms_asn
+
+	link_purchase_receipt_to_wms_asn(pr, asn_no, only_if_asn_pr_empty=False)
 	return pr
 
 
@@ -334,3 +342,11 @@ def get_partial_batches_for_asn(asn_no: str | None = None):
 		order_by="creation desc",
 	)
 	return {"ok": True, "api_version": API_VERSION, "asn_no": asn_no, "batches": rows}
+
+
+@frappe.whitelist()
+def get_purchase_receipts_for_asn(asn_no=None, include_draft=1, include_cancelled=0):
+	"""Alias for WMS workers that call the partial PR module path."""
+	from printechs_wms.api.asn_to_purchase_receipt import get_purchase_receipts_for_asn as _list_prs
+
+	return _list_prs(asn_no=asn_no, include_draft=include_draft, include_cancelled=include_cancelled)

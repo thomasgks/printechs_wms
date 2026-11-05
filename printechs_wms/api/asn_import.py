@@ -71,8 +71,9 @@ def import_wms_asn_excel(file_url: str, submit: int = 0):
 
     created = []
     errors = []
+    seen_shipment_in_file: dict[str, int] = {}
 
-    for r in asn_rows[1:]:
+    for row_no, r in enumerate(asn_rows[1:], start=2):
         if not _has_any_value(r):
             continue
 
@@ -96,6 +97,40 @@ def import_wms_asn_excel(file_url: str, submit: int = 0):
             continue
 
         try:
+            shipment_ref = _s(
+                d.get("asn_title") or d.get("shipment_number") or d.get("shipment_no")
+            )
+            purchase_order = _s(d.get("purchase_order"))
+
+            if shipment_ref:
+                if shipment_ref in seen_shipment_in_file:
+                    errors.append({
+                        "name": excel_name,
+                        "error": (
+                            f"Duplicate Shipment Number '{shipment_ref}' in Excel "
+                            f"(rows {seen_shipment_in_file[shipment_ref]} and {row_no})"
+                        ),
+                    })
+                    continue
+                seen_shipment_in_file[shipment_ref] = row_no
+
+                from printechs_wms.api.wms_asn_validation import find_existing_wms_asn_for_import
+
+                existing_asn = find_existing_wms_asn_for_import(
+                    shipment_number=shipment_ref,
+                    purchase_order=purchase_order,
+                    supplier=supplier,
+                )
+                if existing_asn:
+                    errors.append({
+                        "name": excel_name,
+                        "error": (
+                            f"Shipment Number '{shipment_ref}' already exists on WMS ASN {existing_asn}. "
+                            "Import skipped to avoid duplicate ASN."
+                        ),
+                    })
+                    continue
+
             asn = frappe.new_doc(ASN_DT)
 
             # -----------------------------
@@ -113,14 +148,10 @@ def import_wms_asn_excel(file_url: str, submit: int = 0):
                 _set_any(asn, ["expected_arrival", "expected_arrival_date"], getdate(excel_expected))
 
             # Shipment Number (Excel asn_title / shipment_number); PO fallback for uniqueness
-            _set_any(
-                asn,
-                ["shipment_number"],
-                d.get("asn_title") or d.get("shipment_number") or d.get("shipment_no"),
-            )
+            _set_any(asn, ["shipment_number"], shipment_ref or None)
 
             # Purchase Order
-            _set_any(asn, ["purchase_order", "purchase_order_no", "po"], d.get("purchase_order"))
+            _set_any(asn, ["purchase_order", "purchase_order_no", "po"], purchase_order or d.get("purchase_order"))
 
             # Airway Bill
             _set_any(asn, ["airway_bill", "airway_bill_no"], d.get("airway_bill_no") or d.get("airway_bill"))

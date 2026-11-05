@@ -34,7 +34,8 @@ from __future__ import annotations
 
 import io
 import frappe
-from frappe.utils import cstr, flt, getdate
+from frappe.utils import cstr, flt, getdate, nowdate
+from frappe import _
 from openpyxl import load_workbook
 
 
@@ -43,6 +44,7 @@ from openpyxl import load_workbook
 # ----------------------------
 SHEET_HEADER_DEFAULT = "WMS Transfer Order"
 SHEET_ITEM_DEFAULT = "WMS Transfer Order Item"
+ASN_DOCTYPE = "WMS ASN"
 
 # Item sheet: store columns start at Column D (0-based index 3)
 ITEM_STORE_START_COL = 3
@@ -59,6 +61,9 @@ TO_HEADER_MAP = {
     "asn": "asn",
     "asn_no": "asn",
     "asn no": "asn",
+    "shipment_number": "asn",
+    "shipment number": "asn",
+    "shipment_no": "asn",
 
     "from_warehouse_code": "from_warehouse_code",
     "from warehouse code": "from_warehouse_code",
@@ -136,6 +141,137 @@ def _map_row(row, headers, field_map):
     return out
 
 
+def _resolve_wms_asn_name(ref: str) -> str | None:
+    """Link field value: WMS ASN name, or lookup by shipment_number / airway bill."""
+    ref = cstr(ref).strip()
+    if not ref:
+        return None
+    if frappe.db.exists(ASN_DOCTYPE, ref):
+        return ref
+    by_ship = frappe.get_all(
+        ASN_DOCTYPE,
+        filters={"shipment_number": ref, "docstatus": ["<", 2]},
+        pluck="name",
+        limit=2,
+    )
+    if len(by_ship) > 1:
+        frappe.throw(
+            _("Multiple WMS ASN records use Shipment Number {0}. Fix duplicates before creating a Transfer Order.").format(
+                ref
+            )
+        )
+    if by_ship:
+        return by_ship[0]
+    for field in ("airway_bill", "wms_ref"):
+        if frappe.db.has_column(ASN_DOCTYPE, field):
+            found = frappe.db.get_value(ASN_DOCTYPE, {field: ref}, "name")
+            if found:
+                return found
+    return None
+
+
+def _to_title_from_asn(asn_name: str) -> str:
+    """Prefer human shipment_number (e.g. ASN-01112026); else ERP ASN name."""
+    ship = frappe.db.get_value(ASN_DOCTYPE, asn_name, "shipment_number")
+    if ship and cstr(ship).strip():
+        return cstr(ship).strip()
+    return cstr(asn_name).strip()
+
+
+def _next_to_title_mmddyy(required_date=None) -> str:
+    """Fallback when no shipment link: MMDDYY-NNNN (e.g. 110126-0001)."""
+    d = getdate(required_date or nowdate())
+    prefix = d.strftime("%m%d%y")
+    like = f"{prefix}-%"
+    rows = frappe.get_all(
+        "WMS Transfer Order",
+        filters={"to_title": ["like", like]},
+        fields=["to_title"],
+        limit_page_length=500,
+    )
+    max_seq = 0
+    for row in rows:
+        title = cstr(row.get("to_title") or "")
+        if not title.startswith(prefix + "-"):
+            continue
+        tail = title[len(prefix) + 1 :]
+        if tail.isdigit():
+            max_seq = max(max_seq, int(tail))
+    return f"{prefix}-{max_seq + 1:04d}"
+
+
+def _validate_transfer_order_import_uniqueness(header_docs: list[dict]) -> list[str]:
+    """Reject duplicate TO Number / WMS ASN within one Excel file (DB duplicates update via _find_existing_to)."""
+    errors: list[str] = []
+    seen_to: dict[str, int] = {}
+    seen_asn: dict[str, int] = {}
+
+    for idx, h in enumerate(header_docs, start=2):
+        to_number = cstr(h.get("to_title") or "").strip()
+        asn_name = cstr(h.get("asn") or "").strip()
+
+        if to_number:
+            if to_number in seen_to:
+                errors.append(
+                    _("Duplicate TO Number '{0}' in import file (rows {1} and {2}).").format(
+                        to_number, seen_to[to_number], idx
+                    )
+                )
+            else:
+                seen_to[to_number] = idx
+
+        if asn_name:
+            if asn_name in seen_asn:
+                errors.append(
+                    _("Duplicate Shipment (WMS ASN) '{0}' in import file (rows {1} and {2}).").format(
+                        asn_name, seen_asn[asn_name], idx
+                    )
+                )
+            else:
+                seen_asn[asn_name] = idx
+
+    return errors
+
+
+def _enrich_to_header(h: dict) -> list[str]:
+    """Resolve asn link + default to_title to match shipment (or MMDDYY-NNNN)."""
+    errors: list[str] = []
+    raw_asn = cstr(h.get("asn") or "").strip()
+    if raw_asn:
+        resolved = _resolve_wms_asn_name(raw_asn)
+        if not resolved:
+            errors.append(
+                _("Shipment not found for '{0}' (use WMS ASN name or shipment_number).").format(raw_asn)
+            )
+        else:
+            h["asn"] = resolved
+
+    if h.get("asn"):
+        h["to_title"] = _to_title_from_asn(h["asn"])
+    elif not cstr(h.get("to_title") or "").strip():
+        h["to_title"] = _next_to_title_mmddyy(h.get("required_date"))
+
+    return errors
+
+
+def _build_header_lookup(header_docs: list[dict]) -> dict[str, dict]:
+    """Map item parent keys (name, to_title, asn, shipment_number) -> header row."""
+    lookup: dict[str, dict] = {}
+    for h in header_docs:
+        keys: set[str] = set()
+        for k in (h.get("name"), h.get("to_title"), h.get("asn")):
+            s = cstr(k or "").strip()
+            if s:
+                keys.add(s)
+        if h.get("asn"):
+            ship = frappe.db.get_value(ASN_DOCTYPE, h["asn"], "shipment_number")
+            if ship and cstr(ship).strip():
+                keys.add(cstr(ship).strip())
+        for k in keys:
+            lookup[k] = h
+    return lookup
+
+
 def _resolve_from_warehouse(from_warehouse_code: str, from_warehouse: str) -> tuple[str, str]:
     """Resolve active Warehouse. Returns (resolved_code, resolved_warehouse_docname)."""
     from printechs_wms.api.warehouse import merge_active_warehouse_filters, resolve_warehouse_docname
@@ -158,18 +294,46 @@ def _resolve_from_warehouse(from_warehouse_code: str, from_warehouse: str) -> tu
 
 def _find_existing_to(header: dict) -> str | None:
     """
-    Find existing WMS Transfer Order by:
-      1) header.name
-      2) header.to_title
+    Find existing WMS Transfer Order (policy: one TO per ASN):
+      1) header.asn (link)
+      2) header.name
+      3) header.to_title
     """
-    name = cstr(header.get("name") or "").strip()
-    to_title = cstr(header.get("to_title") or "").strip()
+    from printechs_wms.api.transfer_order_validation import (
+        find_active_transfer_order_by_to_number,
+        find_active_transfer_order_for_asn,
+        find_active_transfer_order_for_wms_asn,
+    )
 
+    to_number = cstr(header.get("to_title") or "").strip()
+    if to_number:
+        found = find_active_transfer_order_by_to_number(to_number)
+        if found:
+            return found
+
+    raw_asn = cstr(header.get("asn") or "").strip()
+    if raw_asn:
+        found = find_active_transfer_order_for_asn(raw_asn)
+        if found:
+            return found
+        resolved = _resolve_wms_asn_name(raw_asn)
+        if resolved:
+            found = find_active_transfer_order_for_wms_asn(resolved)
+            if found:
+                return found
+
+    name = cstr(header.get("name") or "").strip()
     if name and frappe.db.exists("WMS Transfer Order", name):
         return name
 
+    to_title = cstr(header.get("to_title") or "").strip()
     if to_title:
-        found = frappe.db.get_value("WMS Transfer Order", {"to_title": to_title}, "name")
+        found = frappe.db.get_value(
+            "WMS Transfer Order",
+            {"to_title": to_title, "docstatus": ["<", 2]},
+            "name",
+            order_by="modified desc",
+        )
         if found:
             return found
 
@@ -215,7 +379,7 @@ def _build_items_from_store_columns(i_headers, i_data):
         for col_idx, store_name in store_cols:
             if col_idx >= len(row):
                 continue
-            qty = flt(row[col_idx], 2)
+            qty = flt(row[col_idx])
             if qty and qty > 0:
                 out.append({
                     "parent": parent,
@@ -312,16 +476,22 @@ def import_transfer_order_from_excel(file_url=None, sheet_name=None, create_new=
                 "per_to": [],
             }
 
-        # Index headers by name and to_title
-        headers_by_name = {}
-        headers_by_title = {}
+        enrich_errors: list[str] = []
         for h in header_docs:
-            hn = cstr(h.get("name") or "").strip()
-            ht = cstr(h.get("to_title") or "").strip()
-            if hn:
-                headers_by_name[hn] = h
-            if ht:
-                headers_by_title[ht] = h
+            enrich_errors.extend(_enrich_to_header(h))
+        enrich_errors.extend(_validate_transfer_order_import_uniqueness(header_docs))
+        if enrich_errors:
+            return {
+                "ok": False,
+                "total_items": 0,
+                "created": [],
+                "updated": [],
+                "errors": enrich_errors,
+                "first_to": None,
+                "per_to": [],
+            }
+
+        header_lookup = _build_header_lookup(header_docs)
 
         # ------------------------
         # Parse items from store columns
@@ -334,7 +504,13 @@ def import_transfer_order_from_excel(file_url=None, sheet_name=None, create_new=
                 "total_items": 0,
                 "created": [],
                 "updated": [],
-                "errors": ["No item rows found. Check: parent/item_code and store headers from column D."],
+                "errors": [
+                    _(
+                        "No item rows found. Item sheet must be: "
+                        "A=parent, B=item_code, C=remarks (keep this column even if empty), "
+                        "D+=store qty columns. Removing column C shifts stores and imports zero lines."
+                    )
+                ],
                 "first_to": None,
                 "per_to": [],
             }
@@ -343,9 +519,13 @@ def import_transfer_order_from_excel(file_url=None, sheet_name=None, create_new=
         grouped: dict[str, list[dict]] = {}
         for it in items:
             p = cstr(it.get("parent") or "").strip()
-            h = headers_by_name.get(p) or headers_by_title.get(p)
+            h = header_lookup.get(p)
             if not h:
-                errors.append(f"Item parent '{p}' not found in header sheet (match header.name or header.to_title).")
+                errors.append(
+                    _(
+                        "Item parent '{0}' not found in header (use to_title / shipment_number / asn name)."
+                    ).format(p)
+                )
                 continue
 
             key = cstr(h.get("name") or h.get("to_title") or p).strip()
@@ -368,11 +548,10 @@ def import_transfer_order_from_excel(file_url=None, sheet_name=None, create_new=
         total_items_imported = 0
 
         for key, its in grouped.items():
-            h = headers_by_name.get(key) or headers_by_title.get(key)
+            h = header_lookup.get(key)
             if not h:
-                # fallback scan
                 for hh in header_docs:
-                    if cstr(hh.get("name") or "").strip() == key or cstr(hh.get("to_title") or "").strip() == key:
+                    if cstr(hh.get("to_title") or "").strip() == key:
                         h = hh
                         break
 
@@ -392,7 +571,7 @@ def import_transfer_order_from_excel(file_url=None, sheet_name=None, create_new=
             from_wh = cstr(h.get("from_warehouse") or "").strip()
             from_code, from_wh = _resolve_from_warehouse(from_code, from_wh)
 
-            existing = _find_existing_to({"name": header_name, "to_title": to_title})
+            existing = _find_existing_to(h)
 
             do_update = False
             if existing:
@@ -452,7 +631,7 @@ def import_transfer_order_from_excel(file_url=None, sheet_name=None, create_new=
                 doc = frappe.new_doc("WMS Transfer Order")
                 doc.naming_series = getattr(doc, "naming_series", None) or "WMS-TO-.#####"
 
-                doc.to_title = to_title or f"TO-{frappe.utils.now_datetime().strftime('%Y%m%d-%H%M%S')}"
+                doc.to_title = to_title or _next_to_title_mmddyy(required_date)
                 doc.from_warehouse_code = from_code
                 doc.from_warehouse = from_wh
                 doc.asn = asn
@@ -489,8 +668,18 @@ def import_transfer_order_from_excel(file_url=None, sheet_name=None, create_new=
 
         frappe.db.commit()
 
+        ok = bool(created or updated)
+        if not ok and not errors:
+            errors.append(
+                _(
+                    "Import finished but no Transfer Order was created or updated. "
+                    "Check parent column matches header to_title, store qty in columns D+, "
+                    "and that Shipment (asn) exists in ERP."
+                )
+            )
+
         return {
-            "ok": True if (created or updated) else False,
+            "ok": ok,
             "total_items": total_items_imported,
             "created": created,
             "updated": updated,

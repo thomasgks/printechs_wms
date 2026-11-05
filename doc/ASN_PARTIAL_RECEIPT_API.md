@@ -27,6 +27,10 @@
 
 `GET/POST printechs_wms.api.asn_partial_purchase_receipt.get_partial_batches_for_asn?asn_no=...`
 
+## Shipment on Purchase Receipt
+
+From **`asn_no`**, ERP sets PR shipment from **WMS ASN → `shipment_number`** (same helper as grouped PR). No shipment field in the batch payload.
+
 ## Posted quantity
 
 - **WMS ASN Item:** `received_qty` (mobile scans), `posted_qty` (updated when PR is **submitted**).

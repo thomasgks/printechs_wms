@@ -54,6 +54,20 @@ printechs_wms.api.wms_sync.get_tos_for_wms
 | `exclude_completed` | **1** |
 | `include_completed` | **0** |
 
+**Header fields for desktop (include in local DB):**
+
+| ERP field | Desktop use |
+|-----------|-------------|
+| `name` | ERP primary key (`WMS-TO-…`) |
+| `to_title` | Display id (= Shipment Number when linked) |
+| `asn` | Link to ASN `name` |
+| `creation` | System created timestamp |
+| `modified` | Delta sync cursor |
+| `wms_created_on` | **Created On** (same as `creation` after migrate; prefer for display) |
+| `wms_modified_on` | Last modified display |
+
+**ASN list/detail** (`get_asns_for_wms`, `pull_sync.get_asns_for_wms`, `get_asn_detail`): same pattern — `creation`, `modified`, `wms_created_on`, `wms_modified_on`, plus `shipment_number`.
+
 **Rule:** Never sync Draft (`docstatus=0`) MR/ASN/TO to operational tables.
 
 ---
@@ -214,6 +228,55 @@ Update Printechs WMS Desktop ERP sync:
 | ASN partial PR | `printechs_wms.api.asn_partial_purchase_receipt.*` (see ASN_PARTIAL_RECEIPT_API.md) |
 | Catalog zip (Desktop SOH) | `printechs_wms.api.catalog.generate_catalog_export` / `get_catalog_export_status` (see CATALOG_EXPORT_API.md) |
 | ERP Pick List ↔ WMS | `doc/WMS_ERP_PICK_LIST_INTEGRATION.md`, `wms_pick_list.get_open_pick_lists_for_mr` |
+| Grouped ASN → PR | `printechs_wms.api.asn_to_purchase_receipt.receive_asn_and_create_purchase_receipt` (see ASN_GROUPED_PURCHASE_RECEIPT.md) |
+| Transfer → transit SE | `printechs_wms.api.intransit_transfer.create_material_transfer_add_to_transit` |
+| Transfer carton SE | `printechs_wms.api.desktop_stock_entry.create_stock_entry_from_transfer_carton` |
+
+---
+
+## 6b. Purchase Receipt & Stock Entry — ERP fields & JSON (no core DocType JSON change)
+
+ERPNext **standard** `Purchase Receipt` / `Stock Entry` JSON is unchanged. Printechs adds **Custom Fields** on the site (patch `ensure_wms_erp_connection_custom_fields`).
+
+### ERP custom fields (read on pull / show in UI if you mirror ERP)
+
+| DocType | Field | Type | Value |
+|---------|--------|------|--------|
+| Purchase Receipt | `custom_wms_asn` | Link | WMS ASN **name** (`WMS-ASN-EXT-…`) |
+| Stock Entry | `custom_wms_asn` | Link | WMS ASN name |
+| Stock Entry | `custom_wms_transfer_order` | Link | WMS Transfer Order **name** (`WMS-TO-…`) |
+| Stock Entry | `custom_wms_purchase_receipt` | Link | Optional PR name |
+
+(Site may also have `custom_shipment_no` / line `shipment_no` on PR — filled from **WMS ASN.shipment_number**; mobile does **not** send shipment on PR create.)
+
+### API request JSON — **add / keep sending** (recommended)
+
+| Flow | Endpoint | Fields for links |
+|------|----------|------------------|
+| ASN → PR (grouped / partial / full) | `receive_asn_and_create_purchase_receipt`, `create_partial_purchase_receipt_from_batch` | **`asn_no`** = WMS ASN **document name** (required). No shipment field. |
+| Transfer out / carton → transit | `create_stock_entry_from_transfer_carton`, `create_material_transfer_add_to_transit` | **`asn_no`**, **`transfer_order`** (WMS-TO name) when known; optional **`purchase_receipt`** / **`purchase_receipt_no`** |
+| Transfer-in receipt | `end_transit_create_receipt` | Unchanged; receipt SE **copies** links from in-transit SE |
+
+**Aliases resolved on ERP:** `asn_name`; `wms_transfer_order`; TO lookup by **`to_title`** if `transfer_order` is a display id.
+
+### API response JSON — **no breaking changes**
+
+Existing keys unchanged (`purchase_receipt`, `stock_entry`, `stock_entry_no`, `docstatus`, `submitted`, etc.). ERP **does not** currently add `custom_wms_*` to those responses — links exist on the ERP document after create. Optional client work:
+
+- Store **`asn_no`** / **`transfer_order`** you sent with the request next to local PR/SE ids.
+- Or extend WMS API to **`frappe.client.get`** PR/SE with the custom fields after create.
+
+### Local DB (Desktop / Mobile / middleware) — suggested columns
+
+| Local entity | Store |
+|--------------|--------|
+| Purchase Receipt mirror | `erp_pr_name`, `erp_asn_name` (= `custom_wms_asn`) |
+| Stock Entry mirror | `erp_se_name`, `erp_asn_name`, `erp_to_name`, optional `erp_pr_name` |
+| ASN mirror | `erp_asn_name`, `shipment_number` (from pull); optional `erp_purchase_receipt` (one primary on ASN header) |
+
+ASN/TO **pull** already includes `shipment_number`, `creation`, `wms_created_on`, etc. (see §1). No new pull fields required for PR/SE unless you add a dedicated ERP read.
+
+Full ERP Connections behaviour: **`doc/WMS_ERP_CONNECTIONS.md`**.
 
 ---
 
@@ -247,3 +310,4 @@ Full payload schemas, outbox pattern, Mobile responsibilities: **`doc/WMS_ERP_TR
 - `doc/MR_STORE_TRANSFER_OPTION1.md`
 - `doc/WMS_DESKTOP_MOBILE_SYNC_POLICY.md`
 - `doc/ASN_PARTIAL_RECEIPT_API.md`
+- `doc/WMS_ERP_CONNECTIONS.md` — ERP Connections tab (ASN ↔ PR ↔ TO ↔ Stock Entry); send `asn_no` / `transfer_order` on transfer SE payloads

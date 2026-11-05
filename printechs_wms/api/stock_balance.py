@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import frappe
 from frappe import _
-from frappe.utils import cint, flt
+from frappe.utils import cint, cstr, flt
 
 DESKTOP_STOCK_SYNC_PAGE_SIZE = 5000
 
@@ -445,6 +445,76 @@ def bulk_update_wms_reserved_qty(updates=None):
 
     frappe.db.commit()
     return {"ok": True, "count": len(results), "results": results}
+
+
+@frappe.whitelist(methods=["POST"])
+def apply_wms_stock_moves(
+    payload=None,
+    moves=None,
+    company=None,
+    warehouse=None,
+    stock_entry=None,
+    voucher_name=None,
+    in_transit_stock_entry=None,
+    transfer_in_id=None,
+    receipt_stock_entry=None,
+):
+    """
+    Manual WMS floor post (bin + carton on WMS Stock Balance).
+
+    Transfer-in: use ``end_transit_create_receipt`` (Push to ERP) — it posts the ERP receipt and
+    applies WMS floor in one call; bin/carton are not sent to ERP Stock Entry.
+
+    Retry / other flows: ``moves`` / ``items`` with item_code, qty, location_id, carton_id;
+    ``company``, ``warehouse``; ``receipt_stock_entry`` or ``in_transit_stock_entry``.
+    """
+    from printechs_wms.api.stock_balance_apply_moves import apply_wms_stock_moves_payload
+    from printechs_wms.api.wms_api_auth import ensure_wms_pull_api_access
+
+    ensure_wms_pull_api_access()
+
+    data = {}
+    if isinstance(payload, dict):
+        data.update(payload)
+    elif isinstance(payload, str) and payload.strip():
+        import json
+
+        try:
+            data.update(json.loads(payload))
+        except Exception:
+            pass
+    # Merge remaining form fields (desktop may send STE refs outside ``payload`` JSON).
+    for key, val in (frappe.form_dict or {}).items():
+        if key in ("cmd", "data", "payload") or val in (None, ""):
+            continue
+        if key not in data or not cstr(data.get(key)).strip():
+            data[key] = val
+    if moves is not None:
+        data["moves"] = moves
+    if company:
+        data["company"] = company
+    if warehouse:
+        data["warehouse"] = warehouse
+    if stock_entry:
+        data["stock_entry"] = stock_entry
+    if voucher_name:
+        data["voucher_name"] = voucher_name
+    if in_transit_stock_entry:
+        data["in_transit_stock_entry"] = in_transit_stock_entry
+    if transfer_in_id:
+        data["transfer_in_id"] = transfer_in_id
+    if receipt_stock_entry:
+        data["receipt_stock_entry"] = receipt_stock_entry
+
+    if isinstance(data.get("kwargs"), dict):
+        nested = data.pop("kwargs")
+        for key, val in nested.items():
+            if key not in data or data.get(key) in (None, "", []):
+                data[key] = val
+
+    result = apply_wms_stock_moves_payload(data)
+    frappe.db.commit()
+    return result
 
 
 @frappe.whitelist(allow_guest=True, methods=["POST", "GET"])

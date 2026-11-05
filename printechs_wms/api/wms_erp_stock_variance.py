@@ -202,3 +202,26 @@ def get_item_wms_erp_variance(item_code=None, warehouse=None, company=None):
         "wms_lines": lines,
         "wms_line_count": len(lines),
     }
+
+
+@frappe.whitelist(methods=["POST"])
+def align_wms_floor_to_erp_for_item_api(item_code=None, warehouse=None, company=None, dry_run=0):
+    """Reduce WMS floor on one item/warehouse when floor total exceeds ERP Bin."""
+    from printechs_wms.api.stock_balance_indexes import normalize_stock_balance_warehouse
+    from printechs_wms.api.wms_stock_movement import align_wms_floor_to_erp_for_item
+
+    item_code = cstr(item_code).strip()
+    if not item_code:
+        frappe.throw(_("item_code is required"))
+    warehouse = normalize_stock_balance_warehouse(warehouse)
+    if not warehouse:
+        frappe.throw(_("warehouse is required"))
+    company = (company or frappe.defaults.get_user_default("Company") or "").strip()
+    if not company:
+        frappe.throw(_("company is required"))
+
+    dry_run = bool(int(dry_run or 0))
+    result = align_wms_floor_to_erp_for_item(company, warehouse, item_code, dry_run=dry_run)
+    if not dry_run and result.get("ok"):
+        frappe.db.commit()
+    return result

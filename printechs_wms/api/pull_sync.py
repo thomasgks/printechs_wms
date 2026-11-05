@@ -61,7 +61,11 @@ def get_asn_detail(name: str):
         "company",
         "supplier",
         "posting_date",
+        "shipment_number",
+        "creation",
         "modified",
+        "wms_created_on",
+        "wms_modified_on",
         "default_receiving_warehouse",
         "default_receiving_warehouse_code",
         "purchase_receipt",
@@ -139,13 +143,16 @@ def get_asns_for_wms(
         filters["modified"] = (">", modified_after)
 
     # Fields to return (only if exist)
-    base_fields = ["name", "modified"]
+    base_fields = ["name", "creation", "modified"]
     optional_fields = [
         "status",
         "docstatus",
         "company",
         "supplier",
         "posting_date",
+        "shipment_number",
+        "wms_created_on",
+        "wms_modified_on",
         "default_receiving_warehouse",
         "default_receiving_warehouse_code",
         "purchase_receipt",

@@ -120,6 +120,51 @@ def copy_material_request_header_from_stock_entry(target_doc, source_name: str) 
 	return {"updated": True, "material_request": mr}
 
 
+def sync_receipt_material_request_from_in_transit(receipt_doc, in_transit_se: str) -> dict:
+	"""
+	Set custom_material_request on the receipt for WMS tracking.
+
+	Line-level material_request is taken only from the mapped in-transit row (ste_detail).
+	Do not infer MR item rows from the header alone — that double-counts ordered_qty when
+	the in-transit leg has header MR but no line links (or MR was already consumed on another STE).
+	"""
+	if not in_transit_se:
+		return {"updated": False, "reason": "no_in_transit_se"}
+
+	mr = ""
+	if has_header_field():
+		mr = cstr(frappe.db.get_value("Stock Entry", in_transit_se, HEADER_FIELD))
+		if not mr:
+			mr = infer_material_request_from_lines(in_transit_se)
+		if mr:
+			receipt_doc.set(HEADER_FIELD, mr)
+
+	for line in receipt_doc.items or []:
+		ste_detail = cstr(getattr(line, "ste_detail", None))
+		parent_mr = None
+		parent_mr_item = None
+		if ste_detail and frappe.db.exists("Stock Entry Detail", ste_detail):
+			row = frappe.db.get_value(
+				"Stock Entry Detail",
+				ste_detail,
+				["material_request", "material_request_item"],
+				as_dict=True,
+			)
+			if row:
+				parent_mr = cstr(row.get("material_request"))
+				parent_mr_item = cstr(row.get("material_request_item"))
+
+		if parent_mr:
+			line.material_request = parent_mr
+			if parent_mr_item:
+				line.material_request_item = parent_mr_item
+		else:
+			line.material_request = None
+			line.material_request_item = None
+
+	return {"updated": bool(mr), "material_request": mr or None}
+
+
 def _resolve_header_material_request(stock_entry_name: str, source_name: str | None = None) -> str:
 	mr = infer_material_request_from_lines(stock_entry_name)
 	if mr:

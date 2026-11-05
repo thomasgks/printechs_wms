@@ -62,6 +62,15 @@ function wms_to_render_matrix(frm, data, $container) {
 	summary += `<div class="text-muted small">${__(
 		"Putaway"
 	)} = ${__("Ship qty")} − ${__("Showroom total")} (${__("warehouse remainder, display only")})</div>`;
+	if (can_edit) {
+		summary += `<div class="wms-to-matrix-edit-hint small">${__(
+			"Click a yellow showroom cell, type qty, then Tab or click outside — saves automatically. Putaway and Ship are read-only."
+		)}</div>`;
+	} else {
+		summary += `<div class="text-muted small">${__(
+			"Submitted or read-only — showroom qty cannot be changed here."
+		)}</div>`;
+	}
 	summary += `</div>`;
 
 	let thead = `<tr><th class="wms-sticky-col">${__("Item")}</th><th class="wms-col-ship">${__("Ship")}</th>`;
@@ -75,9 +84,10 @@ function wms_to_render_matrix(frm, data, $container) {
 
 	let tbody = "";
 	for (const row of rows) {
+		const item_code = row.item_code == null ? "" : String(row.item_code);
 		const putaway_class = row.putaway < -0.0001 ? "wms-putaway-over" : "wms-putaway-ok";
-		tbody += `<tr data-item="${frappe.utils.escape_html(row.item_code)}">`;
-		tbody += `<td class="wms-sticky-col">${frappe.utils.escape_html(row.item_code)}</td>`;
+		tbody += `<tr data-item="${frappe.utils.escape_html(item_code)}">`;
+		tbody += `<td class="wms-sticky-col">${frappe.utils.escape_html(item_code)}</td>`;
 		tbody += `<td class="text-right wms-col-ship"><b>${frappe.format(row.shipment_qty, {
 			fieldtype: "Float",
 			precision: 0,
@@ -85,9 +95,12 @@ function wms_to_render_matrix(frm, data, $container) {
 		for (const s of stores) {
 			const q = (row.store_qtys && row.store_qtys[s]) || 0;
 			if (can_edit) {
-				tbody += `<td class="text-right"><input type="number" min="0" step="1" class="wms-matrix-qty" data-store="${frappe.utils.escape_html(
-					s
-				)}" value="${q ? q : ""}" placeholder="0" /></td>`;
+				const store_esc = frappe.utils.escape_html(s);
+				tbody += `<td class="text-right wms-col-editable"><input type="number" min="0" step="1" inputmode="numeric" class="wms-matrix-qty" data-store="${store_esc}" value="${
+					q ? q : ""
+				}" placeholder="0" title="${__("Edit qty for store"				)} ${store_esc}" aria-label="${frappe.utils.escape_html(
+					item_code
+				)} ${store_esc}" /></td>`;
 			} else {
 				tbody += `<td class="text-right">${q ? frappe.format(q, { fieldtype: "Float", precision: 0 }) : ""}</td>`;
 			}
@@ -106,7 +119,7 @@ function wms_to_render_matrix(frm, data, $container) {
 				<table class="table table-bordered table-sm wms-to-matrix-table">
 					<thead>${thead}</thead>
 					<tbody>${tbody || `<tr><td colspan="${stores.length + 3}" class="text-muted">${__(
-						"No rows — close and use “Load from Shipment” on the Transfer Order"
+						"No rows — close and use Load from Shipment on the Transfer Order."
 					)}</td></tr>`}</tbody>
 				</table>
 			</div>
@@ -114,11 +127,16 @@ function wms_to_render_matrix(frm, data, $container) {
 	`);
 
 	if (can_edit) {
-		$container.find(".wms-matrix-qty").on("change", function () {
-			const $tr = $(this).closest("tr");
+		const save_cell = ($input) => {
+			const prev = $input.data("wms-prev-qty");
+			const qty = $input.val();
+			const normalized = qty === "" ? "0" : String(qty);
+			if (prev !== undefined && String(prev) === normalized) {
+				return;
+			}
+			const $tr = $input.closest("tr");
 			const item_code = $tr.attr("data-item");
-			const store = $(this).attr("data-store");
-			const qty = $(this).val();
+			const store = $input.attr("data-store");
 			frappe.call({
 				method: "printechs_wms.api.transfer_order_erp_ui.update_matrix_cell",
 				args: {
@@ -134,7 +152,32 @@ function wms_to_render_matrix(frm, data, $container) {
 					wms_to_update_matrix_button_indicator(frm, r.message);
 				},
 			});
+		};
+
+		$container.find(".wms-matrix-qty").each(function () {
+			const $input = $(this);
+			$input.data("wms-prev-qty", $input.val() === "" ? "0" : String($input.val()));
 		});
+
+		$container
+			.find(".wms-matrix-qty")
+			.on("focus", function () {
+				$(this).select();
+			})
+			.on("change", function () {
+				save_cell($(this));
+			})
+			.on("keydown", function (e) {
+				if (e.key === "Enter") {
+					e.preventDefault();
+					$(this).trigger("change");
+					const $inputs = $container.find(".wms-matrix-qty");
+					const idx = $inputs.index(this);
+					if (idx >= 0 && idx < $inputs.length - 1) {
+						$inputs.eq(idx + 1).focus();
+					}
+				}
+			});
 	}
 }
 
@@ -159,7 +202,22 @@ function wms_to_fetch_matrix(frm, callback) {
 		method: "printechs_wms.api.transfer_order_erp_ui.get_transfer_order_matrix",
 		args: { transfer_order: frm.doc.name },
 		callback(r) {
-			callback(r.message || { ok: false });
+			if (r.exc) {
+				callback({
+					ok: false,
+					message: __("Could not load showroom matrix. Check Error Log or try again."),
+				});
+				return;
+			}
+			callback(r.message || { ok: false, message: __("Empty response from server.") });
+		},
+		error(r) {
+			callback({
+				ok: false,
+				message:
+					(r && r.message) ||
+					__("Network or server error while loading the matrix."),
+			});
 		},
 	});
 }
@@ -204,12 +262,27 @@ function wms_to_open_matrix_dialog(frm) {
 	$modalBody.empty().append($body);
 
 	frm.wms_matrix_dialog = d;
-	$body.html(`<div class="text-muted">${__("Loading…")}</div>`);
+	frm.wms_matrix_dialog_body = $body;
+	$body.html(`<div class="text-muted wms-to-matrix-loading">${__("Loading…")}</div>`);
 
-	wms_to_fetch_matrix(frm, (data) => {
-		if (!d.$wrapper.is(":visible")) return;
-		wms_to_render_matrix(frm, data, $body);
-		wms_to_update_matrix_button_indicator(frm, data);
+	const paint_matrix = (data) => {
+		const $target = frm.wms_matrix_dialog_body;
+		if (!$target || !$target.length) return;
+		try {
+			wms_to_render_matrix(frm, data, $target);
+			wms_to_update_matrix_button_indicator(frm, data);
+		} catch (e) {
+			console.error("WMS TO matrix render failed", e);
+			$target.html(
+				`<div class="wms-to-matrix-empty text-danger">${frappe.utils.escape_html(
+					__("Could not display matrix. Hard-refresh the browser (Ctrl+F5) and try again.")
+				)}</div>`
+			);
+		}
+	};
+
+	frappe.require("/assets/printechs_wms/css/wms_transfer_order.css", () => {
+		wms_to_fetch_matrix(frm, paint_matrix);
 	});
 
 	d.$wrapper.on("hidden.bs.modal", () => {

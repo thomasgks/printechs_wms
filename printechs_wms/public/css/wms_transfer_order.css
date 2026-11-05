@@ -99,19 +99,49 @@
 	font-weight: 700;
 }
 
+.wms-to-matrix-table td.wms-col-editable {
+	background: #fffbeb;
+	padding: 4px 6px;
+}
+
+.wms-to-matrix-table td.wms-col-editable:hover {
+	background: #fef3c7;
+}
+
 .wms-to-matrix-table input.wms-matrix-qty {
-	width: 44px;
+	width: 100%;
+	min-width: 40px;
+	max-width: 52px;
 	text-align: center;
-	padding: 4px 2px;
+	padding: 5px 4px;
 	border-radius: 4px;
-	border: 1px solid #cbd5e1;
+	border: 1px solid #ca8a04;
+	background: #fff;
 	font-size: 12px;
+	font-weight: 600;
+	color: #1e293b;
+	cursor: text;
+}
+
+.wms-to-matrix-table input.wms-matrix-qty::placeholder {
+	color: #94a3b8;
+	font-weight: 400;
 }
 
 .wms-to-matrix-table input.wms-matrix-qty:focus {
-	border-color: #3b82f6;
+	border-color: #2563eb;
 	outline: none;
-	box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.2);
+	box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.25);
+	background: #fff;
+}
+
+.wms-to-matrix-edit-hint {
+	margin-top: 6px;
+	padding: 8px 10px;
+	border-radius: 6px;
+	background: #eff6ff;
+	border: 1px solid #bfdbfe;
+	color: #1e40af;
 }
 
 .wms-to-matrix-summary {

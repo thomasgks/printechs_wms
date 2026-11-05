@@ -51,8 +51,126 @@ def _asn_items_fieldname() -> str:
 	return fn or "items"
 
 
+def shipment_identity_for_asn(asn_name: str) -> tuple[str, str] | None:
+	"""Business key used for one-TO-per-shipment: shipment_number, else purchase_order."""
+	asn_name = cstr(asn_name).strip()
+	if not asn_name or not frappe.db.exists("WMS ASN", asn_name):
+		return None
+	row = frappe.db.get_value(
+		"WMS ASN",
+		asn_name,
+		["shipment_number", "purchase_order"],
+		as_dict=True,
+	) or {}
+	ship = cstr(row.get("shipment_number")).strip()
+	if ship:
+		return ("shipment_number", ship)
+	po = cstr(row.get("purchase_order")).strip()
+	if po:
+		return ("purchase_order", po)
+	return ("name", asn_name)
+
+
+def find_active_transfer_order_for_asn(
+	asn_ref: str,
+	*,
+	exclude_name: str | None = None,
+) -> str | None:
+	"""
+	Resolve WMS ASN from name or business shipment_number, then find active TO (docstatus < 2).
+	"""
+	from printechs_wms.api.transfer_order_import import _resolve_wms_asn_name
+
+	asn_ref = cstr(asn_ref).strip()
+	if not asn_ref:
+		return None
+	asn_name = _resolve_wms_asn_name(asn_ref)
+	if not asn_name:
+		return None
+	return find_active_transfer_order_for_wms_asn(asn_name, exclude_name=exclude_name)
+
+
+def find_active_transfer_order_for_wms_asn(
+	asn_name: str,
+	*,
+	exclude_name: str | None = None,
+) -> str | None:
+	"""One TO per WMS ASN link and per business shipment_number / PO."""
+	asn_name = cstr(asn_name).strip()
+	if not asn_name:
+		return None
+	exclude_name = cstr(exclude_name or "").strip()
+
+	dup = frappe.db.get_value(
+		"WMS Transfer Order",
+		{
+			"asn": asn_name,
+			"name": ["!=", exclude_name] if exclude_name else ["!=", ""],
+			"docstatus": ["<", 2],
+		},
+		"name",
+		order_by="modified desc",
+	)
+	if dup:
+		return dup
+
+	identity = shipment_identity_for_asn(asn_name)
+	if not identity or identity[0] == "name":
+		return None
+	field, value = identity
+	rows = frappe.db.sql(
+		f"""
+		SELECT t.name
+		FROM `tabWMS Transfer Order` t
+		INNER JOIN `tabWMS ASN` a ON a.name = t.asn
+		WHERE t.docstatus < 2
+		  AND (%s = '' OR t.name != %s)
+		  AND a.`{field}` = %s
+		ORDER BY t.modified DESC
+		LIMIT 1
+		""",
+		(exclude_name, exclude_name, value),
+		as_dict=True,
+	)
+	return rows[0].name if rows else None
+
+
+def find_active_transfer_order_by_to_number(
+	to_number: str,
+	*,
+	exclude_name: str | None = None,
+) -> str | None:
+	"""One active TO per TO Number (to_title)."""
+	to_number = cstr(to_number).strip()
+	if not to_number:
+		return None
+	filters: dict = {
+		"to_title": to_number,
+		"docstatus": ["<", 2],
+	}
+	if exclude_name:
+		filters["name"] = ["!=", exclude_name]
+	return frappe.db.get_value(
+		"WMS Transfer Order",
+		filters,
+		"name",
+		order_by="modified desc",
+	)
+
+
 def validate_transfer_order(doc, for_submit: bool = False) -> None:
 	"""Enforce shipment link, 1:1 TO, and showroom vs shipped qty rules."""
+	to_number = cstr(doc.get("to_title")).strip()
+	if to_number:
+		dup_to = find_active_transfer_order_by_to_number(to_number, exclude_name=doc.name)
+		if dup_to:
+			frappe.throw(
+				_(
+					"TO Number {0} is already used on Transfer Order {1}. "
+					"Each TO Number must be unique."
+				).format(to_number, dup_to)
+			)
+
 	asn_name = cstr(doc.get("asn")).strip()
 	if not asn_name:
 		if for_submit or cint(doc.docstatus) == 1:
@@ -71,21 +189,16 @@ def validate_transfer_order(doc, for_submit: bool = False) -> None:
 				)
 			)
 
-	# One TO per shipment (draft or submitted; ignore cancelled TO)
-	dup = frappe.db.get_value(
-		"WMS Transfer Order",
-		{
-			"asn": asn_name,
-			"name": ["!=", doc.name],
-			"docstatus": ["<", 2],
-		},
-		"name",
-	)
+	# One TO per WMS ASN / business shipment number (draft or submitted; ignore cancelled)
+	dup = find_active_transfer_order_for_wms_asn(asn_name, exclude_name=doc.name)
 	if dup:
+		identity = shipment_identity_for_asn(asn_name)
+		key_hint = identity[1] if identity else asn_name
 		frappe.throw(
-			_("Transfer Order {0} is already linked to this Shipment. Only one TO per Shipment is allowed.").format(
-				dup
-			)
+			_(
+				"Transfer Order {0} already exists for this Shipment ({1}). "
+				"Only one Transfer Order per Shipment Number is allowed."
+			).format(dup, key_hint)
 		)
 
 	shipped = aggregate_asn_shipped_qty(asn_name)

@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import frappe
-from frappe.utils import cstr, flt
+from frappe.utils import cint, cstr, flt
 
 
 def _normalize_stock_balance_warehouse(warehouse: str | None) -> str | None:
@@ -16,7 +16,7 @@ def _normalize_stock_balance_warehouse(warehouse: str | None) -> str | None:
 
 
 @frappe.whitelist()
-def get_item_location_carton_balance(item_code=None, warehouse=None, company=None, limit=500):
+def get_item_location_carton_balance(item_code=None, warehouse=None, company=None, limit=500, include_zero=0):
     if not item_code or not cstr(item_code).strip():
         return {"ok": False, "rows": [], "count": 0, "message": "item_code is required"}
 
@@ -28,6 +28,7 @@ def get_item_location_carton_balance(item_code=None, warehouse=None, company=Non
     warehouse = _normalize_stock_balance_warehouse(warehouse)
     company = cstr(company).strip() if company else None
     limit = int(limit or 500)
+    include_zero = cint(include_zero)
 
     meta = frappe.get_meta(DT)
 
@@ -102,6 +103,8 @@ def get_item_location_carton_balance(item_code=None, warehouse=None, company=Non
     for r in rows:
         qty = flt(r.get(qty_field), 2)
         reserved = flt(r.get(res_field), 2) if res_field else 0.0
+        if not include_zero and qty == 0 and reserved == 0:
+            continue
         out.append({
             "location": r.get(loc_field) if loc_field else None,
             "carton": r.get(carton_field) if carton_field else None,

@@ -12,7 +12,19 @@ def normalize_stock_balance_warehouse(warehouse: str | None) -> str | None:
     if not warehouse:
         return None
     resolved = resolve_warehouse_docname(name=warehouse, code=warehouse, warehouse_name=warehouse)
+    if not resolved and " - " in warehouse:
+        head = warehouse.split(" - ", 1)[0].strip()
+        resolved = resolve_warehouse_docname(code=head, name=head, warehouse_name=head)
     return resolved or warehouse
+
+
+def warehouses_same(a: str | None, b: str | None) -> bool:
+    """True when both labels resolve to the same ERP Warehouse docname."""
+    if not a or not b:
+        return not a and not b
+    if a == b:
+        return True
+    return normalize_stock_balance_warehouse(a) == normalize_stock_balance_warehouse(b)
 
 STOCK_BAL_TABLE = "`tabWMS Stock Balance`"
 

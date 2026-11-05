@@ -182,6 +182,10 @@ def create_stock_entry_from_transfer_carton(payload=None):
     se.posting_time = posting_time
     se.set_posting_time = 1
 
+    from printechs_wms.utils.wms_document_links import apply_wms_links_to_stock_entry
+
+    apply_wms_links_to_stock_entry(se, payload=payload)
+
     if external_ref:
         _set_if_exists(se, "custom_external_ref", external_ref)
 

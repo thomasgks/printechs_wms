@@ -84,7 +84,17 @@ app_license = "mit"
 
 # before_install = "printechs_wms.install.before_install"
 after_install = "printechs_wms.setup_warehouse_user.setup_warehouse_user_master"
-after_migrate = ["printechs_wms.patches.repair_wms_integration_settings_doctype.execute"]
+after_migrate = [
+	"printechs_wms.patches.repair_wms_integration_settings_doctype.execute",
+	"printechs_wms.patches.hide_duplicate_item_wms_stock_levels_fields.execute",
+	"printechs_wms.patches.update_wms_asn_naming_series_default.execute",
+	"printechs_wms.patches.disable_wms_asn_import_client_script.execute",
+	"printechs_wms.patches.backfill_wms_created_on_timestamps.execute",
+	"printechs_wms.patches.ensure_wms_erp_connection_custom_fields.execute",
+	"printechs_wms.patches.relocate_wms_links_to_connections_tab.execute",
+	"printechs_wms.patches.sync_wms_asn_connections_tab_layout.execute",
+	"printechs_wms.patches.backfill_wms_erp_connection_links.execute",
+]
 # after_install = "printechs_wms.install.after_install"
 
 # Uninstallation
@@ -146,6 +156,7 @@ doc_events = {
     },
     "Stock Entry": {
         "validate": "printechs_wms.api.stock_entry_wms_hooks.validate_stock_entry_wms_policy",
+        "on_submit": "printechs_wms.api.wms_floor_erp_sync.on_stock_entry_submit_trim_wms_floor",
         "before_cancel": "printechs_wms.api.stock_entry_wms_hooks.before_stock_entry_cancel",
         "on_cancel": "printechs_wms.api.stock_entry_wms_hooks.on_stock_entry_cancel",
     },
@@ -167,6 +178,7 @@ doc_events = {
 doctype_js = {
   "Item": "public/js/item_wms_stock_drilldown.js",
   "Stock Entry": "public/js/stock_entry_wms_restrict.js",
+  "WMS ASN": "public/js/wms_asn_import.js",
   "WMS Transfer Order": "public/js/wms_transfer_order.js",
   "WMS Integration Settings": "public/js/wms_integration_settings.js",
   "WMS Stock Ledger Entry": "public/js/wms_stock_ledger_entry.js",

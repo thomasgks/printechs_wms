@@ -22,10 +22,18 @@ function wms_drill_icon_html() {
 	return '<span aria-hidden="true">📍</span>';
 }
 
+function wms_qty(v) {
+	return Number(v) || 0;
+}
+
 function wms_num(v) {
-	const n = Number(v) || 0;
-	if (frappe.format) {
-		return frappe.format(n, { fieldtype: "Float", precision: 0 });
+	const n = wms_qty(v);
+	if (frappe.utils && typeof frappe.utils.flt === "function") {
+		const f = frappe.utils.flt(n, 3);
+		if (Math.abs(f - Math.round(f)) < 1e-9) {
+			return String(Math.round(f));
+		}
+		return String(f);
 	}
 	return String(n);
 }
@@ -189,10 +197,24 @@ function wms_render_stats($panel, rows, meta) {
 			}
     `);
 
-	const note = meta && meta.source_note;
 	const $note = $panel.find("#wms_drilldown_note");
-	if (note && $note.length) {
-		$note.html(wms_esc(note));
+	const parts = [];
+	if (meta && meta.source_note) {
+		parts.push(wms_esc(meta.source_note));
+	}
+	const erpActual = erp ? n(erp.actual_qty) : null;
+	if (erpActual !== null && Math.abs(totalBalance - erpActual) > 0.0001) {
+		parts.push(
+			`<span class="wms-item-drilldown__variance">${wms_esc(
+				__(
+					"WMS floor ({0}) is above ERP Bin ({1}). Carton lines may be stale until aligned — ERP Bin is the warehouse total.",
+					[wms_num(totalBalance), wms_num(erpActual)]
+				)
+			)}</span>`
+		);
+	}
+	if ($note.length) {
+		$note.html(parts.join(" "));
 	}
 }
 
@@ -201,11 +223,57 @@ function wms_hide_stats($panel) {
 	$panel.find("#wms_drilldown_note").empty();
 }
 
-function wms_render_drilldown_table(rows) {
+function wms_drilldown_display_rows(rows) {
 	const n = (v) => Number(v) || 0;
-	let html = `
-    <div class="wms-item-drilldown__table-wrap">
+	return (rows || []).filter((r) => n(r.balance) !== 0 || n(r.reserved) !== 0);
+}
+
+function wms_find_main_warehouse_in_scope($scope) {
+	let found = "";
+	$scope.find('a[data-type="warehouse"]').each(function () {
+		const name = wms_warehouse_from_click($(this));
+		if (wms_is_main_warehouse(name)) {
+			found = name;
+		}
+	});
+	if (found) {
+		return found;
+	}
+	$scope.find(".dashboard-list-item a").each(function () {
+		const $a = $(this);
+		if ($a.attr("data-type") === "warehouse") {
+			return;
+		}
+		const name = wms_warehouse_from_click($a);
+		if (wms_is_main_warehouse(name)) {
+			found = name;
+		}
+	});
+	return found;
+}
+
+function wms_render_drilldown_table(rows, options = {}) {
+	const n = (v) => Number(v) || 0;
+	const display = wms_drilldown_display_rows(rows);
+	const stale = options.stale_floor === true;
+	let html = "";
+	if (stale) {
+		html += `<div class="wms-item-drilldown__stale-banner">${wms_esc(
+			__(
+				"These carton balances are not reliable while WMS exceeds ERP. Use Align floor to ERP or a cycle count."
+			)
+		)}</div>`;
+	}
+	html += `
+    <div class="wms-item-drilldown__table-wrap${stale ? " is-stale" : ""}">
       <table class="wms-item-drilldown__table">
+        ${
+					display.length < (rows || []).length
+						? `<caption class="wms-item-drilldown__caption text-muted">${wms_esc(
+								__("Showing {0} lines with stock (zero-balance cartons hidden).", [display.length])
+							)}</caption>`
+						: ""
+				}
         <thead>
           <tr>
             <th>${__("Location")}</th>
@@ -219,7 +287,7 @@ function wms_render_drilldown_table(rows) {
         <tbody>
   `;
 
-	rows.forEach((r) => {
+	display.forEach((r) => {
 		const reserved = n(r.reserved);
 		const reservedCell =
 			reserved > 0
@@ -248,10 +316,11 @@ function wms_panel_shell_html(item_code) {
       <div class="wms-item-drilldown__header">
         <div class="wms-item-drilldown__title-row">
           <div class="wms-item-drilldown__icon">${wms_drill_icon_html()}</div>
-          <div>
+          <div class="wms-item-drilldown__title-block">
             <div class="wms-item-drilldown__title">${__("WMS stock by location & carton")}</div>
             <div class="wms-item-drilldown__subtitle" id="wms_drilldown_title"></div>
           </div>
+          <div class="wms-item-drilldown__actions" id="wms_drilldown_actions"></div>
         </div>
       </div>
       <div id="wms_drilldown_totals" class="wms-item-drilldown__stats"></div>
@@ -271,15 +340,28 @@ function wms_active_tab_fieldname(frm) {
 	return tab && tab.df ? tab.df.fieldname : null;
 }
 
+function wms_stock_levels_field(frm) {
+	if (!frm.fields_dict) {
+		return null;
+	}
+	for (const fieldname of ["stock_levels_html", "wms_stock_levels_html"]) {
+		const fd = frm.fields_dict[fieldname];
+		if (fd && fd.$wrapper && fd.$wrapper.length) {
+			return fd;
+		}
+	}
+	return null;
+}
+
 function wms_has_stock_levels_html_field(frm) {
-	return !!(frm.fields_dict && frm.fields_dict.stock_levels_html);
+	return !!wms_stock_levels_field(frm);
 }
 
 /** Where ERPNext rendered the ItemDashboard for the current form layout. */
 function wms_stock_layout_mode(frm) {
 	const tab_fn = wms_active_tab_fieldname(frm);
 
-	if (tab_fn === "inventory_section" && wms_has_stock_levels_html_field(frm)) {
+	if ((tab_fn === "inventory_section" || tab_fn === "inventory_tab") && wms_has_stock_levels_html_field(frm)) {
 		return "inventory";
 	}
 	if (tab_fn === "dashboard_tab") {
@@ -287,8 +369,8 @@ function wms_stock_layout_mode(frm) {
 	}
 
 	// Tab not resolved yet: detect where the warehouse list actually is.
-	const $inv =
-		wms_has_stock_levels_html_field(frm) && frm.fields_dict.stock_levels_html.$wrapper;
+	const stock_fd = wms_stock_levels_field(frm);
+	const $inv = stock_fd && stock_fd.$wrapper;
 	if ($inv && $inv.length && $inv.find("a[data-type='warehouse'], .dashboard-list-item").length) {
 		return "inventory";
 	}
@@ -305,7 +387,7 @@ function wms_stock_layout_mode(frm) {
 function wms_stock_levels_host(frm) {
 	const mode = wms_stock_layout_mode(frm);
 	if (mode === "inventory") {
-		const fd = frm.fields_dict.stock_levels_html;
+		const fd = wms_stock_levels_field(frm);
 		if (fd && fd.$wrapper && fd.$wrapper.length) {
 			return fd.$wrapper;
 		}
@@ -315,7 +397,7 @@ function wms_stock_levels_host(frm) {
 
 function wms_is_stock_tab_active(frm) {
 	const tab_fn = wms_active_tab_fieldname(frm);
-	if (tab_fn === "inventory_section" || tab_fn === "dashboard_tab") {
+	if (tab_fn === "inventory_section" || tab_fn === "inventory_tab" || tab_fn === "dashboard_tab") {
 		return true;
 	}
 	// Some builds open Item directly on a section hash without a tab object yet.
@@ -339,8 +421,9 @@ function wms_teardown_drilldown_panel(frm) {
 		frm.wms_drilldown_warehouse = null;
 	}
 	wms_dashboard_scope(frm).find(WMS_DRILLDOWN_PANEL_SEL).remove();
-	if (wms_has_stock_levels_html_field(frm)) {
-		frm.fields_dict.stock_levels_html.$wrapper.find(WMS_DRILLDOWN_PANEL_SEL).remove();
+	const stock_fd = wms_stock_levels_field(frm);
+	if (stock_fd) {
+		stock_fd.$wrapper.find(WMS_DRILLDOWN_PANEL_SEL).remove();
 	}
 	$(WMS_DRILLDOWN_PANEL_SEL).remove();
 }
@@ -396,6 +479,50 @@ function wms_warehouse_from_click($a) {
 	return "";
 }
 
+function wms_bind_align_erp_action(frm, $panel, warehouse_name, show, wmsTotal, erpActual) {
+	const $actions = $panel.find("#wms_drilldown_actions");
+	$actions.empty().off("click.wms_align");
+	if (!show || !warehouse_name) {
+		return;
+	}
+	const reduceBy = wmsTotal - erpActual;
+	$actions.html(
+		`<button type="button" class="btn btn-xs btn-warning wms-align-erp-btn">${wms_esc(
+			__("Align floor to ERP (−{0})", [wms_num(reduceBy)])
+		)}</button>`
+	);
+	$actions.find(".wms-align-erp-btn").on("click.wms_align", () => {
+		frappe.confirm(
+			__(
+				"Reduce WMS floor by {0} on {1} so the warehouse total matches ERP Bin ({2})? Carton lines will be reduced starting from oldest balances.",
+				[wms_num(reduceBy), warehouse_name, wms_num(erpActual)]
+			),
+			async () => {
+				try {
+					await frappe.call({
+						method: "printechs_wms.api.wms_erp_stock_variance.align_wms_floor_to_erp_for_item_api",
+						args: {
+							item_code: frm.doc.item_code,
+							warehouse: warehouse_name,
+							company: frm.doc.company || null,
+							dry_run: 0,
+						},
+					});
+					frappe.show_alert({ message: __("WMS floor aligned to ERP Bin"), indicator: "green" });
+					await wms_load_drilldown(frm, warehouse_name);
+				} catch (err) {
+					console.error(err);
+					frappe.msgprint({
+						title: __("Align failed"),
+						message: err.message || __("Could not align WMS floor"),
+						indicator: "red",
+					});
+				}
+			}
+		);
+	});
+}
+
 async function wms_load_drilldown(frm, warehouse_name) {
 	const item_code = frm.doc.item_code;
 	if (!item_code || !warehouse_name) {
@@ -443,6 +570,7 @@ async function wms_load_drilldown(frm, warehouse_name) {
 				warehouse: warehouse_name,
 				company: frm.doc.company || null,
 				limit: 500,
+				include_zero: 0,
 			},
 		});
 
@@ -480,8 +608,14 @@ async function wms_load_drilldown(frm, warehouse_name) {
 			erp_bin: resp.message.erp_bin,
 			source_note: resp.message.source_note,
 		};
+		const wmsTotal = wms_qty(meta.wms_totals && meta.wms_totals.balance);
+		const erpActual = meta.erp_bin ? wms_qty(meta.erp_bin.actual_qty) : null;
+		const staleFloor = erpActual !== null && wmsTotal - erpActual > 0.0001;
 		wms_render_stats($panel, rows, meta);
-		$panel.find("#wms_drilldown_body").html(wms_render_drilldown_table(rows));
+		wms_bind_align_erp_action(frm, $panel, warehouse_name, staleFloor, wmsTotal, erpActual);
+		$panel
+			.find("#wms_drilldown_body")
+			.html(wms_render_drilldown_table(rows, { stale_floor: staleFloor }));
 	} catch (err) {
 		if ((frm.wms_drilldown_generation || 0) !== generation) {
 			return;
@@ -686,6 +820,11 @@ frappe.ui.form.on("Item", {
 			$anchor.after(panel);
 			wms_reset_drilldown_panel(frm);
 			wms_bind_warehouse_clicks(frm, $scope);
+
+			const main_wh = wms_find_main_warehouse_in_scope($scope);
+			if (main_wh && !frm.wms_drilldown_warehouse) {
+				wms_load_drilldown(frm, main_wh);
+			}
 
 			clearInterval(frm.wms_drilldown_timer);
 			frm.wms_drilldown_timer = null;

@@ -186,7 +186,11 @@ def get_asns_for_wms(
         "posting_date",
         "expected_arrival",
         "shipment_date",
+        "shipment_number",
+        "creation",
         "modified",
+        "wms_created_on",
+        "wms_modified_on",
         "shipment_type",
         "airway_bill",
         "default_receiving_warehouse",
@@ -451,7 +455,10 @@ def get_tos_for_wms(filters=None, exclude_completed: int = 1, include_completed:
         "to_warehouse",
         "status",
         "required_date",
+        "creation",
         "modified",
+        "wms_created_on",
+        "wms_modified_on",
         "docstatus",
     ]
 
@@ -537,7 +544,13 @@ def get_transfer_order_detail(to_name: str) -> dict:
 
     header = {
         "to_name": doc.name,
+        "to_title": _get(doc, "to_title"),
+        "asn": _get(doc, "asn"),
         "docstatus": cint(doc.docstatus),
+        "creation": _get(doc, "creation"),
+        "modified": _get(doc, "modified"),
+        "wms_created_on": _get(doc, "wms_created_on"),
+        "wms_modified_on": _get(doc, "wms_modified_on"),
         "status": _get(doc, "status"),
         "company": _get(doc, "company"),
         "posting_date": _get(doc, "posting_date"),

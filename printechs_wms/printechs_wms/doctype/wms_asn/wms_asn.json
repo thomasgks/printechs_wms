@@ -8,6 +8,8 @@
  "field_order": [
   "section_break_8spu",
   "naming_series",
+  "wms_created_on",
+  "wms_modified_on",
   "expected_arrival",
   "supplier",
   "supplier_code",
@@ -16,45 +18,62 @@
   "purchase_order",
   "status",
   "currency",
+  "total_amount",
   "column_break_yrht",
   "shipment_type",
   "airway_bill",
   "total_ctn",
   "total_shipped_qty",
+  "total_received_qty",
   "opened_by",
   "opened_on",
   "conversion_rate",
-  "section_break_ugit",
-  "items",
-  "section_break_mqio",
-  "total_amount",
-  "custom_is_locked",
-  "wms_export_status",
-  "locked_by",
-  "locked_on",
-  "amended_from",
-  "wms_reserved_by",
-  "wms_reserved_on",
-  "wms_exported_by",
-  "wms_exported_on",
-  "wms_ref",
-  "purchase_receipt",
-  "total_received_qty",
   "total_amount_sar",
   "default_receiving_warehouse_code",
   "default_receiving_warehouse_name",
-  "tab_2_tab",
+  "section_break_ugit",
+  "items",
+  "connections_tab",
+  "wms_connections_section",
+  "purchase_receipt",
+  "column_break_wms_conn",
+  "more_info_tab",
+  "wms_ref",
+  "wms_exported_by",
+  "wms_exported_on",
+  "wms_export_status",
+  "wms_reserved_by",
+  "wms_reserved_on",
+  "custom_is_locked",
+  "locked_by",
+  "locked_on",
+  "amended_from",
   "remarks"
  ],
  "fields": [
   {
-   "default": "ASN-.####",
+   "default": "WMS-ASN-EXT-.#####",
    "fieldname": "naming_series",
    "fieldtype": "Select",
    "in_list_view": 1,
    "label": "Naming Series",
-   "options": "ASN-.####",
+   "options": "WMS-ASN-EXT-.#####\nASN-.####",
    "reqd": 1
+  },
+  {
+   "fieldname": "wms_created_on",
+   "fieldtype": "Datetime",
+   "in_list_view": 1,
+   "label": "Created On",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "wms_modified_on",
+   "fieldtype": "Datetime",
+   "label": "Last Modified",
+   "no_copy": 1,
+   "read_only": 1
   },
   {
    "fieldname": "supplier",
@@ -72,8 +91,9 @@
   {
    "fieldname": "shipment_number",
    "fieldtype": "Data",
-   "label": "Shipment Number",
-   "in_list_view": 1
+   "in_list_view": 1,
+   "label": "Shipment Number (ASN Number)",
+   "unique": 1
   },
   {
    "fieldname": "purchase_order",
@@ -195,10 +215,12 @@
    "label": "WMS Ref"
   },
   {
+   "allow_on_submit": 1,
    "fieldname": "purchase_receipt",
    "fieldtype": "Link",
-   "label": "Purchase Receipt",
-   "options": "Purchase Receipt"
+   "label": "Primary Purchase Receipt",
+   "options": "Purchase Receipt",
+   "read_only": 0
   },
   {
    "allow_on_submit": 1,
@@ -262,18 +284,50 @@
    "options": "WMS ASN Item"
   },
   {
-   "fieldname": "section_break_mqio",
-   "fieldtype": "Section Break"
+   "fieldname": "connections_tab",
+   "fieldtype": "Tab Break",
+   "label": "Connections",
+   "show_dashboard": 1
   },
   {
-   "fieldname": "tab_2_tab",
+   "fieldname": "wms_connections_section",
+   "fieldtype": "Section Break",
+   "label": "Linked Documents"
+  },
+  {
+   "fieldname": "column_break_wms_conn",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "more_info_tab",
    "fieldtype": "Tab Break",
-   "label": "Tab 2"
+   "label": "More"
   }
  ],
  "index_web_pages_for_search": 1,
  "is_submittable": 1,
- "links": [],
+ "links": [
+  {
+   "group": "WMS",
+   "link_doctype": "Purchase Receipt",
+   "link_fieldname": "custom_wms_asn"
+  },
+  {
+   "group": "WMS",
+   "link_doctype": "WMS Transfer Order",
+   "link_fieldname": "asn"
+  },
+  {
+   "group": "WMS",
+   "link_doctype": "Stock Entry",
+   "link_fieldname": "custom_wms_asn"
+  },
+  {
+   "group": "WMS",
+   "link_doctype": "WMS ASN Receiving Batch",
+   "link_fieldname": "asn"
+  }
+ ],
  "modified": "2026-04-23 14:41:37.048247",
  "modified_by": "Administrator",
  "module": "Printechs WMS",
