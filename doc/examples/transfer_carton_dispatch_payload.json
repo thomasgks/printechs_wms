@@ -1,0 +1,63 @@
+{
+  "company": "Mohammed Abdullah Almousa Trading Company",
+  "material_request": "MR-2026-05104",
+  "transfer_carton_id": "TC-WV-002-1792913021466",
+  "external_ref": "TC:TC-WV-002-1792913021466",
+  "from_warehouse": "Main Warehouse - MAATC",
+  "to_warehouse": "Goods In Transit - MAATC",
+  "custom_receiving_warehouse": "002 - Unaizah - Almoosa - MAATC",
+  "posting_date": "2026-10-25",
+  "submit": 1,
+  "remarks": "WMS wave TC-WV-002-1792913021466",
+  "items": [
+    { "item_code": "232362", "qty": 5 },
+    { "item_code": "232375", "qty": 2 },
+    { "item_code": "232381", "qty": 2 },
+    { "item_code": "232393", "qty": 1 },
+    { "item_code": "302043", "qty": 1 }
+  ],
+  "pick_lines": [
+    {
+      "item_code": "302043",
+      "qty": 1,
+      "source_location": "L016-OWPALT-015B",
+      "source_carton": "CNWH61298"
+    },
+    {
+      "item_code": "232362",
+      "qty": 1,
+      "source_location": "L017-OWPALT-024A",
+      "source_carton": "CNWH51363"
+    },
+    {
+      "item_code": "232362",
+      "qty": 2,
+      "source_location": "L017-OWPALT-024A",
+      "source_carton": "CNWH62401"
+    },
+    {
+      "item_code": "232362",
+      "qty": 2,
+      "source_location": "L017-OWPALT-039B",
+      "source_carton": "CNWH65812"
+    },
+    {
+      "item_code": "232375",
+      "qty": 2,
+      "source_location": "L017-OWPALT-024A",
+      "source_carton": "CNWH51363"
+    },
+    {
+      "item_code": "232381",
+      "qty": 2,
+      "source_location": "L017-OWPALT-024A",
+      "source_carton": "CNWH51363"
+    },
+    {
+      "item_code": "232393",
+      "qty": 1,
+      "source_location": "L017-OWPALT-024A",
+      "source_carton": "CNWH51363"
+    }
+  ]
+}

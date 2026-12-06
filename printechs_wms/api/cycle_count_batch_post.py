@@ -12,7 +12,6 @@ from printechs_wms.api.cycle_count_batch import (
     RESULT_DT,
     STOCK_BAL_DT,
     TASK_DT,
-    _aggregate_item_totals_from_batch,
     _build_wms_count_map,
     _default_valuation_rate,
     _ensure_account_exists,
@@ -26,6 +25,7 @@ BATCH_POST_CHUNK_SIZE = 500
 BATCH_POST_ASYNC_THRESHOLD = 2000
 BATCH_POST_LOCK_TTL = 7200
 LEDGER_DT = "WMS Stock Ledger Entry"
+QTY_EPSILON = 1e-6
 
 
 def _batch_post_lock_key(batch_name: str) -> str:
@@ -361,6 +361,88 @@ def _apply_wms_balance_chunk(
     return len(chunk)
 
 
+def _items_with_positive_wms_stock(company: str, warehouse: str, item_codes: set[str]) -> set[str]:
+    """Items that already had WMS floor stock before this batch post (any carton/bin)."""
+    if not item_codes:
+        return set()
+    rows = frappe.db.sql(
+        """
+        SELECT item_code, SUM(qty) AS total_qty
+        FROM `tabWMS Stock Balance`
+        WHERE company = %(company)s
+          AND warehouse = %(warehouse)s
+          AND item_code IN %(items)s
+        GROUP BY item_code
+        HAVING total_qty > %(eps)s
+        """,
+        {"company": company, "warehouse": warehouse, "items": list(item_codes), "eps": QTY_EPSILON},
+        as_dict=True,
+    )
+    return {cstr(r.item_code).strip() for r in rows if cstr(r.get("item_code")).strip()}
+
+
+def _erp_available_qty(item_code: str, warehouse: str) -> float:
+    return flt(
+        frappe.db.get_value("Bin", {"item_code": item_code, "warehouse": warehouse}, "actual_qty")
+    )
+
+
+def _wms_warehouse_item_total(company: str, warehouse: str, item_code: str) -> float:
+    total = frappe.db.sql(
+        """
+        SELECT COALESCE(SUM(qty), 0)
+        FROM `tabWMS Stock Balance`
+        WHERE company = %(company)s
+          AND warehouse = %(warehouse)s
+          AND item_code = %(item_code)s
+        """,
+        {"company": company, "warehouse": warehouse, "item_code": item_code},
+    )[0][0]
+    return flt(total)
+
+
+def _valuation_rate_for_sr(item_code: str, warehouse: str) -> float:
+    """Keep existing Bin valuation when stock exists; do not invent a new cost."""
+    vr = flt(
+        frappe.db.get_value("Bin", {"item_code": item_code, "warehouse": warehouse}, "valuation_rate")
+    )
+    if vr > 0:
+        return vr
+    erp_qty = _erp_available_qty(item_code, warehouse)
+    return flt(_default_valuation_rate(item_code, warehouse, erp_qty))
+
+
+def _build_auto_sr_item_lines(
+    company: str,
+    warehouse: str,
+    item_codes: set[str],
+    had_wms_stock_before: set[str],
+) -> list[dict]:
+    """
+    WMS total after post vs ERP warehouse Available (Bin).
+    Skips partial first-placement: no prior WMS stock and WMS total < ERP available.
+    """
+    lines: list[dict] = []
+    for item_code in sorted(item_codes):
+        wms_total = _wms_warehouse_item_total(company, warehouse, item_code)
+        erp_avail = _erp_available_qty(item_code, warehouse)
+        difference = wms_total - erp_avail
+        if abs(difference) < QTY_EPSILON:
+            continue
+        if item_code not in had_wms_stock_before and wms_total < erp_avail - QTY_EPSILON:
+            continue
+        lines.append(
+            {
+                "item_code": item_code,
+                "qty": erp_avail + difference,
+                "difference": difference,
+                "wms_total": wms_total,
+                "erp_avail": erp_avail,
+            }
+        )
+    return lines
+
+
 def _mark_tasks_posted(task_names: list[str]) -> None:
     if not task_names:
         return
@@ -382,17 +464,14 @@ def _mark_tasks_posted(task_names: list[str]) -> None:
 
 def _resolve_stock_reconciliation(
     b,
-    batch_name: str,
     is_opening: int,
-    create_stock_reconciliation: int,
-    res_rows,
+    item_codes: set[str],
+    had_wms_stock_before: set[str],
     company: str,
     warehouse: str,
     posting_date,
     posting_time,
 ) -> tuple[str | None, str | None]:
-    sr_name = None
-    sr_note = None
     opening_sr_field = "opening_stock_reconciliation"
     opening_sr_name = b.get(opening_sr_field) if _meta_has(BATCH_DT, opening_sr_field) else None
 
@@ -410,18 +489,13 @@ def _resolve_stock_reconciliation(
         return sr_name, sr_note
 
     if existing_batch_sr:
-        return existing_batch_sr, "Adjustment SR already linked on batch; reused (no duplicate)."
+        docstatus = cint(frappe.db.get_value("Stock Reconciliation", existing_batch_sr, "docstatus"))
+        if docstatus == 1:
+            return existing_batch_sr, "Adjustment SR already linked on batch; reused (no duplicate)."
 
-    if not create_stock_reconciliation:
-        return None, "Adjustment mode: create_stock_reconciliation=0; SR not created."
-
-    erp_group = {}
-    for r in res_rows:
-        item_code = (r.get("item_code") or "").strip()
-        qty = float(r.get("counted_qty") or 0)
-        if not item_code:
-            continue
-        erp_group[item_code] = erp_group.get(item_code, 0.0) + qty
+    sr_lines = _build_auto_sr_item_lines(company, warehouse, item_codes, had_wms_stock_before)
+    if not sr_lines:
+        return None, _("SR not created. Warehouse qty already matched.")
 
     SR_DT = "Stock Reconciliation"
     SR_ITEM_DT = "Stock Reconciliation Item"
@@ -456,18 +530,17 @@ def _resolve_stock_reconciliation(
     if sr_meta.has_field("difference_account"):
         sr.difference_account = diff_acc
     sr.set("items", [])
-    item_totals = _aggregate_item_totals_from_batch(batch_name)
-    for item_code, counted_qty in erp_group.items():
-        previous_qty = flt((item_totals.get(item_code) or {}).get("previous_qty"))
-        vr = flt(_default_valuation_rate(item_code, warehouse, previous_qty))
+    for line in sr_lines:
+        item_code = line["item_code"]
+        vr = _valuation_rate_for_sr(item_code, warehouse)
         if flt(vr) <= 0:
             frappe.throw(
                 _(
                     "Valuation missing for Item {0} in Warehouse {1}. "
-                    "Export verification Excel, fill valuation_rate, and upload before posting."
+                    "Set Bin or Item valuation before posting."
                 ).format(item_code, warehouse)
             )
-        row = {"item_code": item_code, "warehouse": warehouse, qty_field: float(counted_qty)}
+        row = {"item_code": item_code, "warehouse": warehouse, qty_field: float(line["qty"])}
         if val_field:
             row[val_field] = vr
         sr.append("items", row)
@@ -475,13 +548,13 @@ def _resolve_stock_reconciliation(
         sr.insert(ignore_permissions=True)
         sr.submit()
         sr_name = sr.name
-        sr_note = "Adjustment SR created."
+        sr_note = _("Adjustment SR created ({0} item(s)).").format(len(sr_lines))
         if _meta_has(BATCH_DT, "stock_reconciliation"):
             b.stock_reconciliation = sr_name
     except Exception as e:
         msg = str(e) or ""
         if "None of the items have any change in quantity or value" in msg or "None of the items have any change" in msg:
-            return None, "Adjustment mode: ERPNext detected no change; SR skipped."
+            return None, _("SR not created. Warehouse qty already matched.")
         raise
     return sr_name, sr_note
 
@@ -492,9 +565,9 @@ def execute_confirm_and_post_batch(
     is_opening: int = 0,
     posted_by: str | None = None,
 ) -> dict:
-    create_stock_reconciliation = cint(create_stock_reconciliation or 0)
     is_opening = cint(is_opening or 0)
     posted_by = posted_by or frappe.session.user
+    # Adjustment: auto Stock Reconciliation after WMS post (request create_stock_reconciliation ignored).
 
     b = frappe.get_doc(BATCH_DT, batch_name)
     status = (b.get("status") or "").strip()
@@ -562,9 +635,24 @@ def execute_confirm_and_post_batch(
         else:
             adhoc_location_items.add((item_code, location))
 
-    wms_group = _build_wms_count_map(res_rows, has_carton_id)
-    item_codes = {k[0] for k in wms_group}
+    item_codes = {
+        cstr(r.get("item_code")).strip()
+        for r in res_rows
+        if cstr(r.get("item_code")).strip() and cstr(r.get("bin_location")).strip()
+    }
     _validate_items_exist(item_codes)
+    balance_index = _load_warehouse_balance_index(company, warehouse, item_codes)
+
+    wms_group = _build_wms_count_map(
+        res_rows,
+        has_carton_id,
+        task_modes=task_modes,
+        company=company,
+        warehouse=warehouse,
+        balance_index=balance_index,
+    )
+
+    had_wms_stock_before = _items_with_positive_wms_stock(company, warehouse, item_codes)
 
     cleared_stale_cartons, cleared_cartons = _zero_stale_wms_cartons_fast(
         company,
@@ -577,7 +665,6 @@ def execute_confirm_and_post_batch(
     )
     frappe.db.commit()
 
-    balance_index = _load_warehouse_balance_index(company, warehouse, item_codes)
     user = posted_by or "Administrator"
     wms_items = list(wms_group.items())
     updated_balances = 0
@@ -590,10 +677,9 @@ def execute_confirm_and_post_batch(
 
     sr_name, sr_note = _resolve_stock_reconciliation(
         b,
-        batch_name,
         is_opening,
-        create_stock_reconciliation,
-        res_rows,
+        item_codes,
+        had_wms_stock_before,
         company,
         warehouse,
         posting_date,
@@ -621,6 +707,7 @@ def execute_confirm_and_post_batch(
         "cleared_cartons": cleared_cartons[:20],
         "sr": sr_name,
         "sr_note": sr_note,
+        "create_stock_reconciliation": 1 if sr_name else 0,
         "difference_account_opening": _pick_difference_account(opening_entry=1, company=company),
         "difference_account_adjustment": _pick_difference_account(opening_entry=0, company=company),
     }

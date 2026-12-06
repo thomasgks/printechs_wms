@@ -1,0 +1,251 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "autoname": "field:activity_key",
+ "creation": "2026-10-05 12:00:00.000000",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "activity_key",
+  "warehouse",
+  "direction",
+  "column_break_carton",
+  "wms_carton_id",
+  "status",
+  "section_source",
+  "source_document_type",
+  "source_document_ref",
+  "material_request",
+  "wms_asn",
+  "picking_wave_ref",
+  "receiving_batch_ref",
+  "section_actor",
+  "picker_user_id",
+  "picker_name",
+  "device_id",
+  "session_id",
+  "section_timing",
+  "started_at",
+  "finished_at",
+  "paused_seconds",
+  "active_seconds",
+  "verified_pieces",
+  "verified_lines",
+  "section_erp",
+  "erp_reference_doctype",
+  "erp_reference_name",
+  "erp_posting_status",
+  "last_wms_event_id",
+  "remarks"
+ ],
+ "fields": [
+  {
+   "fieldname": "activity_key",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Activity Key",
+   "reqd": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "warehouse",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Warehouse",
+   "options": "Warehouse",
+   "reqd": 1
+  },
+  {
+   "fieldname": "direction",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "label": "Direction",
+   "options": "ASN Receive\nTransfer Out\nTransfer In",
+   "reqd": 1
+  },
+  {
+   "fieldname": "column_break_carton",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "wms_carton_id",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "WMS Carton ID",
+   "reqd": 1
+  },
+  {
+   "default": "Open",
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "label": "Status",
+   "options": "Open\nPaused\nCompleted\nException\nCancelled"
+  },
+  {
+   "fieldname": "section_source",
+   "fieldtype": "Section Break",
+   "label": "Source Document"
+  },
+  {
+   "fieldname": "source_document_type",
+   "fieldtype": "Data",
+   "label": "Source Document Type"
+  },
+  {
+   "fieldname": "source_document_ref",
+   "fieldtype": "Data",
+   "label": "Source Document Ref"
+  },
+  {
+   "fieldname": "material_request",
+   "fieldtype": "Link",
+   "label": "Material Request",
+   "options": "Material Request"
+  },
+  {
+   "fieldname": "wms_asn",
+   "fieldtype": "Link",
+   "label": "WMS ASN",
+   "options": "WMS ASN"
+  },
+  {
+   "fieldname": "picking_wave_ref",
+   "fieldtype": "Data",
+   "label": "Picking Wave Ref"
+  },
+  {
+   "fieldname": "receiving_batch_ref",
+   "fieldtype": "Data",
+   "label": "Receiving Batch Ref"
+  },
+  {
+   "fieldname": "section_actor",
+   "fieldtype": "Section Break",
+   "label": "Picker / Device"
+  },
+  {
+   "fieldname": "picker_user_id",
+   "fieldtype": "Data",
+   "label": "Picker User ID"
+  },
+  {
+   "fieldname": "picker_name",
+   "fieldtype": "Data",
+   "label": "Picker Name"
+  },
+  {
+   "fieldname": "device_id",
+   "fieldtype": "Data",
+   "label": "Device ID"
+  },
+  {
+   "fieldname": "session_id",
+   "fieldtype": "Data",
+   "label": "Session ID"
+  },
+  {
+   "fieldname": "section_timing",
+   "fieldtype": "Section Break",
+   "label": "Timing & Quantities"
+  },
+  {
+   "fieldname": "started_at",
+   "fieldtype": "Datetime",
+   "label": "Started At (UTC)"
+  },
+  {
+   "fieldname": "finished_at",
+   "fieldtype": "Datetime",
+   "label": "Finished At (UTC)"
+  },
+  {
+   "default": "0",
+   "fieldname": "paused_seconds",
+   "fieldtype": "Int",
+   "label": "Paused Seconds"
+  },
+  {
+   "default": "0",
+   "fieldname": "active_seconds",
+   "fieldtype": "Int",
+   "label": "Active Seconds"
+  },
+  {
+   "default": "0",
+   "fieldname": "verified_pieces",
+   "fieldtype": "Float",
+   "label": "Verified Pieces"
+  },
+  {
+   "default": "0",
+   "fieldname": "verified_lines",
+   "fieldtype": "Int",
+   "label": "Verified Lines"
+  },
+  {
+   "fieldname": "section_erp",
+   "fieldtype": "Section Break",
+   "label": "ERP References"
+  },
+  {
+   "fieldname": "erp_reference_doctype",
+   "fieldtype": "Data",
+   "label": "ERP Reference DocType"
+  },
+  {
+   "fieldname": "erp_reference_name",
+   "fieldtype": "Data",
+   "label": "ERP Reference Name"
+  },
+  {
+   "fieldname": "erp_posting_status",
+   "fieldtype": "Select",
+   "label": "ERP Posting Status",
+   "options": "\nPending\nDraft\nSubmitted\nFailed"
+  },
+  {
+   "fieldname": "last_wms_event_id",
+   "fieldtype": "Data",
+   "label": "Last WMS Event ID"
+  },
+  {
+   "fieldname": "remarks",
+   "fieldtype": "Small Text",
+   "label": "Remarks"
+  }
+ ],
+ "index_web_pages_for_search": 1,
+ "links": [],
+ "modified": "2026-10-05 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Printechs WMS",
+ "name": "WMS Carton Activity",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Stock Manager",
+   "write": 1
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 1
+}

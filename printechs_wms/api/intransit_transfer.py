@@ -59,24 +59,41 @@ def _get_payload():
       - payload as form field 'payload' (stringified JSON)
       - plain form fields directly
     """
+    from printechs_wms.api.stock_balance_apply_moves import _merge_nested_payload
+
     body = _safe_json_body()
     if isinstance(body, dict):
         if isinstance(body.get("payload"), dict):
-            return body["payload"]
-        return body
+            return _merge_nested_payload(body["payload"])
+        return _merge_nested_payload(body)
 
     fd = dict(getattr(frappe, "form_dict", {}) or {})
     if "payload" in fd and fd.get("payload"):
         try:
             p = fd.get("payload")
             if isinstance(p, str):
-                return frappe.parse_json(p)
+                return _merge_nested_payload(frappe.parse_json(p))
             if isinstance(p, dict):
-                return p
+                return _merge_nested_payload(p)
         except Exception:
             pass
 
-    return fd
+    return _merge_nested_payload(fd)
+
+
+def _apply_transfer_in_wms_floor(receipt_doc, in_transit_se: str, payload: dict, receiving_warehouse: str):
+    from printechs_wms.api.stock_balance_apply_moves import apply_wms_floor_for_transfer_in_receipt
+
+    if not _as_int(_get_first(payload, "apply_wms_floor", default=1), 1):
+        return {
+            "ok": True,
+            "skipped": True,
+            "reason": "apply_wms_floor_disabled",
+            "message": _("WMS floor auto-apply disabled (apply_wms_floor=0)."),
+        }
+    return apply_wms_floor_for_transfer_in_receipt(
+        receipt_doc, in_transit_se, payload, receiving_warehouse
+    )
 
 
 def _get_first(payload: dict, *keys, default=None):
@@ -274,9 +291,19 @@ def _create_receipt_from_intransit(in_transit_se: str, receiving_warehouse: str,
 
     _ensure_receipt_link(receipt, in_transit_se)
 
-    from printechs_wms.api.stock_entry_material_request import copy_material_request_header_from_stock_entry
+    from printechs_wms.api.stock_entry_material_request import sync_receipt_material_request_from_in_transit
 
-    copy_material_request_header_from_stock_entry(receipt, in_transit_se)
+    sync_receipt_material_request_from_in_transit(receipt, in_transit_se)
+
+    from printechs_wms.utils.wms_document_links import apply_wms_links_to_stock_entry
+
+    apply_wms_links_to_stock_entry(
+        receipt,
+        asn_no=getattr(in_se, "custom_wms_asn", None),
+        transfer_order=getattr(in_se, "custom_wms_transfer_order", None),
+        purchase_receipt=getattr(in_se, "custom_wms_purchase_receipt", None),
+        payload=payload,
+    )
 
     receipt.insert(ignore_permissions=True)
 
@@ -342,7 +369,7 @@ def create_material_transfer_add_to_transit(payload=None):
         from printechs_wms.api.stock_entry_material_request import ensure_stock_entry_material_request_header
         from printechs_wms.api.wms_stock_movement import reconcile_stock_entry_transfer
 
-        mr_fix = ensure_stock_entry_material_request_header(existing, source_name=in_transit_se, commit=True)
+        mr_fix = ensure_stock_entry_material_request_header(existing, commit=True)
         return {
             "ok": True,
             "version": API_VERSION,
@@ -358,6 +385,10 @@ def create_material_transfer_add_to_transit(payload=None):
     se.posting_date = getdate(payload.get("posting_date") or nowdate())
     se.posting_time = payload.get("posting_time") or nowtime()
     se.set_posting_time = 1
+
+    from printechs_wms.utils.wms_document_links import apply_wms_links_to_stock_entry
+
+    apply_wms_links_to_stock_entry(se, payload=payload)
 
     # header warehouses if they exist
     if hasattr(se, "from_warehouse"):
@@ -472,6 +503,11 @@ def end_transit_create_receipt(payload=None):
       - custom_receiving_warehouse
       - to_warehouse
       - target_warehouse
+
+    ERP receipt never uses bin_location / location_id / carton_id on item lines (quantities come from
+    the in-transit Stock Entry). After submit, WMS floor is applied automatically from the same payload
+    when lines include carton_id (optional location_id or header default_location_id).
+    Set apply_wms_floor=0 to skip WMS. No separate apply_wms_stock_moves call is required for transfer-in.
     """
     p = payload if isinstance(payload, dict) else None
     if p is None:
@@ -515,26 +551,13 @@ def end_transit_create_receipt(payload=None):
     existing = _find_existing_receipt(in_transit_se)
     if existing:
         from printechs_wms.api.stock_entry_material_request import ensure_stock_entry_material_request_header
-        from printechs_wms.api.wms_stock_movement import apply_transfer_in, ledger_applied_for_voucher
 
         ensure_stock_entry_material_request_header(existing, source_name=in_transit_se, commit=True)
         ensure_stock_entry_material_request_header(in_transit_se, commit=True)
         receipt_doc = frappe.get_doc("Stock Entry", existing)
-        wms_items = p.get("items") or []
-        if not wms_items:
-            wms_items = [{"item_code": row.item_code, "qty": row.qty} for row in (receipt_doc.items or [])]
-        wms_result = None
-        if not ledger_applied_for_voucher("Stock Entry", existing):
-            wms_result = apply_transfer_in(
-                company=receipt_doc.company,
-                to_warehouse=receiving_warehouse,
-                items=wms_items,
-                voucher_doctype="Stock Entry",
-                voucher_name=existing,
-                external_ref=existing,
-                remarks=receipt_doc.remarks,
-                strict_location=False,
-            )
+        wms_result = _apply_transfer_in_wms_floor(receipt_doc, in_transit_se, p, receiving_warehouse)
+        if wms_result and wms_result.get("ok") and not wms_result.get("skipped"):
+            frappe.db.commit()
         return {
             "ok": True,
             "api_version": API_VERSION,
@@ -545,25 +568,12 @@ def end_transit_create_receipt(payload=None):
             "wms": wms_result,
         }
 
-    # Create new receipt
+    # Create new receipt (ERP only — bin/carton on payload items are ignored for Stock Entry)
     receipt_doc = _create_receipt_from_intransit(in_transit_se, receiving_warehouse, p)
 
-    from printechs_wms.api.wms_stock_movement import apply_transfer_in, ledger_applied_for_voucher
-
-    wms_items = p.get("items") or []
-    if not wms_items:
-        wms_items = [{"item_code": row.item_code, "qty": row.qty} for row in (receipt_doc.items or [])]
-
-    wms_result = apply_transfer_in(
-        company=receipt_doc.company,
-        to_warehouse=receiving_warehouse,
-        items=wms_items,
-        voucher_doctype="Stock Entry",
-        voucher_name=receipt_doc.name,
-        external_ref=receipt_doc.name,
-        remarks=receipt_doc.remarks,
-        strict_location=False,
-    )
+    wms_result = _apply_transfer_in_wms_floor(receipt_doc, in_transit_se, p, receiving_warehouse)
+    if wms_result and wms_result.get("ok") and not wms_result.get("skipped"):
+        frappe.db.commit()
 
     return {
         "ok": True,

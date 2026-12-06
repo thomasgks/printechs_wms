@@ -61,7 +61,11 @@ def get_asn_detail(name: str):
         "company",
         "supplier",
         "posting_date",
+        "shipment_number",
+        "creation",
         "modified",
+        "wms_created_on",
+        "wms_modified_on",
         "default_receiving_warehouse",
         "default_receiving_warehouse_code",
         "purchase_receipt",
@@ -96,6 +100,8 @@ def get_asns_for_wms(
     modified_after: str | None = None,
     limit: int | str = 50,
     include_details: int | str = 0,
+    exclude_completed: int | str = 1,
+    include_completed: int | str = 0,
 ):
     """
     List ASNs modified after a given timestamp for WMS Desktop pull.
@@ -116,25 +122,37 @@ def get_asns_for_wms(
     lim = max(1, min(500, cint(limit or 50)))  # hard-cap to avoid heavy pulls
     inc = cint(include_details or 0)
 
-    filters = {}
+    from printechs_wms.api.sync_pull_filters import (
+        ASN_TERMINAL_STATUSES,
+        apply_docstatus_submitted_only,
+        exclude_terminal_statuses,
+        truthy,
+    )
 
-    # Use modified filter if provided
+    filters = {}
+    apply_docstatus_submitted_only(filters)
+    exclude_terminal_statuses(
+        filters,
+        doctype=ASN_DOCTYPE,
+        terminal_statuses=ASN_TERMINAL_STATUSES,
+        exclude_completed=truthy(exclude_completed),
+        include_completed=truthy(include_completed),
+    )
+
     if modified_after:
         filters["modified"] = (">", modified_after)
 
-    # Optional: pull only submitted/draft etc. (enable if you want)
-    # Example: only submitted
-    # if _has_field(ASN_DOCTYPE, "docstatus"):
-    #     filters["docstatus"] = 1
-
     # Fields to return (only if exist)
-    base_fields = ["name", "modified"]
+    base_fields = ["name", "creation", "modified"]
     optional_fields = [
         "status",
         "docstatus",
         "company",
         "supplier",
         "posting_date",
+        "shipment_number",
+        "wms_created_on",
+        "wms_modified_on",
         "default_receiving_warehouse",
         "default_receiving_warehouse_code",
         "purchase_receipt",
@@ -180,6 +198,9 @@ def get_asns_for_wms(
             "modified_after": modified_after,
             "limit": lim,
             "include_details": inc,
+            "docstatus": 1,
+            "exclude_completed": cint(exclude_completed),
+            "include_completed": cint(include_completed),
         },
         "count": len(data),
         "data": data,

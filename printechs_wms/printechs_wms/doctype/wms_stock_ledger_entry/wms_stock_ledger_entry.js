@@ -1,8 +1,1 @@
-// Copyright (c) 2026, printechs and contributors
-// For license information, please see license.txt
-
-// frappe.ui.form.on("WMS Stock Ledger Entry", {
-// 	refresh(frm) {
-
-// 	},
-// });
+// Form script loaded from public/js/wms_stock_ledger_entry.js via hooks.py

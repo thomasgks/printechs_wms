@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 import frappe
-from frappe.utils import cint, getdate
+from frappe.utils import cint, getdate, nowdate
 import openpyxl
 from printechs_wms.api.asn_import_utils import apply_header_totals, merge_duplicate_asn_item_rows, summarize_item_rows
 
@@ -67,33 +67,75 @@ def import_wms_asn_excel(file_url: str, submit: int = 0):
 
     created = []
     errors = []
+    seen_shipment_in_file: dict[str, int] = {}
 
-    for r in asn_rows[1:]:
+    for row_no, r in enumerate(asn_rows[1:], start=2):
         if not _has_any_value(r):
             continue
 
         d = dict(zip(asn_headers, r))
 
-        asn_name = _s(d.get("name"))
-        supplier = _s(d.get("supplier"))
+        if _is_skippable_template_row(d):
+            continue
 
-        if not asn_name or asn_name in (".", "-"):
-            if asn_name:
-                errors.append({"name": asn_name, "error": "Ignored invalid header row (name must be a real ASN reference)"})
-            else:
-                errors.append({"name": "(blank)", "error": "Column 'name' is required in WMS ASN sheet"})
+        supplier = _s(d.get("supplier"))
+        asn_name = _resolve_asn_doc_name(d)
+        shipment_no = _excel_shipment_number(d)
+
+        if not asn_name:
+            errors.append(
+                {
+                    "name": "(blank)",
+                    "error": (
+                        "Provide column 'name' (e.g. WMS-ASN-EXT-000022), "
+                        "or 'shipment_number' (e.g. ASN-01112026), "
+                        "or 'posting_date' for auto ASN-MMDDYYYY."
+                    ),
+                }
+            )
             continue
         if not supplier:
             errors.append({"name": asn_name, "error": "Supplier is required"})
             continue
 
         try:
+            ship_key = shipment_no or asn_name
+            if ship_key:
+                if ship_key in seen_shipment_in_file:
+                    errors.append({
+                        "name": asn_name,
+                        "error": (
+                            f"Duplicate Shipment Number '{ship_key}' in Excel "
+                            f"(rows {seen_shipment_in_file[ship_key]} and {row_no})"
+                        ),
+                    })
+                    continue
+                seen_shipment_in_file[ship_key] = row_no
+
+                from printechs_wms.api.wms_asn_validation import find_existing_wms_asn_for_import
+
+                existing_asn = find_existing_wms_asn_for_import(
+                    shipment_number=shipment_no or None,
+                    purchase_order=_s(d.get("purchase_order")),
+                    supplier=supplier,
+                )
+                if existing_asn:
+                    errors.append({
+                        "name": asn_name,
+                        "error": (
+                            f"Shipment Number '{ship_key}' already exists on WMS ASN {existing_asn}. "
+                            "Import skipped to avoid duplicate ASN."
+                        ),
+                    })
+                    continue
+
             if frappe.db.exists("WMS ASN", asn_name):
                 errors.append({"name": asn_name, "error": "WMS ASN already exists"})
                 continue
 
             asn = frappe.new_doc("WMS ASN")
-            asn.name = asn_name  # own name
+            _apply_asn_naming_series(asn, asn_name)
+            asn.name = asn_name
 
             # -----------------------------
             # HEADER FIELD MAPPING
@@ -109,6 +151,11 @@ def import_wms_asn_excel(file_url: str, submit: int = 0):
                 _set_any(asn, ["expected_arrival_date", "expected_arrival"], getdate(excel_expected))
 
             _set_any(asn, ["asn_title", "title"], d.get("asn_title"))
+            _set_any(
+                asn,
+                ["shipment_number"],
+                shipment_no or (asn_name if asn_name.startswith("ASN-") else None),
+            )
             _set_any(asn, ["purchase_order", "purchase_order_no", "po"], d.get("purchase_order"))
             _set_any(asn, ["airway_bill_no", "airway_bill"], d.get("airway_bill_no") or d.get("airway_bill"))
             _set_any(asn, ["shipment_type"], d.get("shipment_type"))
@@ -151,7 +198,7 @@ def import_wms_asn_excel(file_url: str, submit: int = 0):
             # -----------------------------
             # ITEMS
             # -----------------------------
-            raw_item_list = items_by_parent.get(asn_name, [])
+            raw_item_list = _items_for_asn_header(d, asn_name, items_by_parent)
             item_list, merge_info = merge_duplicate_asn_item_rows(raw_item_list)
             if not item_list:
                 errors.append({"name": asn_name, "error": "No items found in 'WMS ASN Item' for this parent"})
@@ -183,6 +230,16 @@ def import_wms_asn_excel(file_url: str, submit: int = 0):
 
             asn.insert(ignore_permissions=True)
 
+            # DocType autoname is ASN-.#### — Frappe may ignore pre-set name; rename to Excel rule.
+            if asn_name and asn.name != asn_name:
+                frappe.rename_doc("WMS ASN", asn.name, asn_name, force=True, merge=False)
+                asn = frappe.get_doc("WMS ASN", asn_name)
+
+            if asn.meta.has_field("naming_series"):
+                series = _naming_series_for_asn_name(asn.name)
+                if series:
+                    frappe.db.set_value("WMS ASN", asn.name, "naming_series", series, update_modified=False)
+
             if cint(submit):
                 asn.submit()
 
@@ -204,7 +261,11 @@ def import_wms_asn_excel(file_url: str, submit: int = 0):
         "count": len(created),
         "created": created,
         "errors": errors,
-        "note": "total_ctn is auto-filled from distinct carton_id when Excel header total_ctn is blank",
+        "note": (
+            "total_ctn is auto-filled from distinct carton_id when Excel header total_ctn is blank. "
+            "ASN name: use Excel 'name' if set; else 'shipment_number'; else ASN-MMDDYYYY from posting_date. "
+            "Item parent may match any of those keys."
+        ),
     }
 
 
@@ -227,8 +288,107 @@ def _has_any_value(row):
             return True
     return False
 
+
+def _is_skippable_template_row(d: dict) -> bool:
+    """
+    Ignore template placeholder rows (e.g. name='.' only).
+    Without this, '.' is ignored for naming and posting_date defaults to today → false ASN row + Supplier error.
+    """
+    raw_name = _s(d.get("name"))
+    if raw_name in (".", "-", "...", "—") and not _pick(
+        d,
+        "supplier",
+        "shipment_number",
+        "shipment_no",
+        "posting_date",
+        "shipment_date",
+        "purchase_order",
+        "default_receiving_warehouse_code",
+        "default_receiving_warehouse_name",
+    ):
+        return True
+    if not _pick(
+        d,
+        "name",
+        "supplier",
+        "shipment_number",
+        "shipment_no",
+        "posting_date",
+        "shipment_date",
+        "purchase_order",
+    ):
+        return True
+    return False
+
+
 def _s(v):
     return ("" if v is None else str(v)).strip()
+
+
+def _naming_series_for_asn_name(asn_name: str) -> str:
+    if asn_name.startswith("WMS-ASN-EXT-"):
+        return "WMS-ASN-EXT-.#####"
+    if asn_name.startswith("ASN-"):
+        return "ASN-.####"
+    return "WMS-ASN-EXT-.#####"
+
+
+def _apply_asn_naming_series(asn, asn_name: str) -> None:
+    series = _naming_series_for_asn_name(asn_name)
+    if asn.meta.has_field("naming_series"):
+        asn.naming_series = series
+
+
+def _excel_shipment_number(d: dict) -> str:
+    return _s(_pick(d, "shipment_number", "shipment_no", "asn_title"))
+
+
+def _asn_name_from_posting_date(posting_date=None) -> str:
+    """Auto name ASN-MMDDYYYY (e.g. ASN-11012026 for 11/1/2026)."""
+    d = getdate(posting_date or nowdate())
+    base = f"ASN-{d.strftime('%m%d%Y')}"
+    if not frappe.db.exists("WMS ASN", base):
+        return base
+    for n in range(2, 1000):
+        candidate = f"{base}-{n:02d}"
+        if not frappe.db.exists("WMS ASN", candidate):
+            return candidate
+    return base
+
+
+def _resolve_asn_doc_name(d: dict) -> str:
+    """
+    ERP WMS ASN document name:
+      1) Excel name when set (e.g. WMS-ASN-EXT-000022)
+      2) Else shipment_number (e.g. ASN-01112026)
+      3) Else ASN-MMDDYYYY from posting_date / shipment_date
+    Placeholder name '.' is ignored (leave row blank or delete it).
+    """
+    raw_name = _s(d.get("name"))
+    if raw_name in (".", "-", "...", "—"):
+        raw_name = ""
+    if raw_name:
+        return raw_name
+    ship = _excel_shipment_number(d)
+    if ship:
+        return ship
+    posting = d.get("posting_date") or d.get("shipment_date")
+    return _asn_name_from_posting_date(posting)
+
+
+def _items_for_asn_header(d: dict, resolved_name: str, items_by_parent: dict) -> list:
+    """Match item rows by parent = name, resolved doc name, or shipment_number."""
+    keys: list[str] = []
+    for k in (_s(d.get("name")), resolved_name, _excel_shipment_number(d)):
+        if k in (".", "-", "...", "—"):
+            continue
+        if k and k not in keys:
+            keys.append(k)
+    for k in keys:
+        rows = items_by_parent.get(k)
+        if rows:
+            return rows
+    return []
 
 def _pick(d: dict, *keys):
     """Return first non-empty value from dict for given keys."""

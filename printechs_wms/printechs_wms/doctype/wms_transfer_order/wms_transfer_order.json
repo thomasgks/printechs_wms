@@ -8,8 +8,11 @@
  "engine": "InnoDB",
  "field_order": [
   "naming_series",
+  "wms_created_on",
+  "wms_modified_on",
   "to_title",
   "asn",
+  "shipment_number",
   "from_warehouse_code",
   "from_warehouse",
   "prepared_by",
@@ -17,8 +20,13 @@
   "status",
   "total_allocated_qty",
   "items_count",
+  "section_showroom_matrix",
+  "showroom_matrix_html",
   "section_items",
   "items",
+  "connections_tab",
+  "wms_connections_section",
+  "more_info_tab",
   "remarks",
   "amended_from"
  ],
@@ -33,15 +41,40 @@
    "reqd": 1
   },
   {
+   "fieldname": "wms_created_on",
+   "fieldtype": "Datetime",
+   "in_list_view": 1,
+   "label": "Created On",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "wms_modified_on",
+   "fieldtype": "Datetime",
+   "label": "Last Modified",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
    "fieldname": "to_title",
    "fieldtype": "Data",
-   "label": "TO Title"
+   "in_list_view": 1,
+   "label": "TO Number"
   },
   {
    "fieldname": "asn",
    "fieldtype": "Link",
-   "label": "ASN",
+   "in_list_view": 1,
+   "label": "WMS ASN",
    "options": "WMS ASN"
+  },
+  {
+   "fetch_from": "asn.shipment_number",
+   "fieldname": "shipment_number",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Shipment Number",
+   "read_only": 1
   },
   {
    "fieldname": "from_warehouse_code",
@@ -92,15 +125,43 @@
    "read_only": 1
   },
   {
+   "fieldname": "section_showroom_matrix",
+   "fieldtype": "Section Break",
+   "hidden": 1,
+   "label": "Showroom allocation (horizontal)"
+  },
+  {
+   "fieldname": "showroom_matrix_html",
+   "fieldtype": "HTML",
+   "hidden": 1,
+   "label": "Showroom Matrix"
+  },
+  {
    "fieldname": "section_items",
    "fieldtype": "Section Break",
-   "label": "Items"
+   "label": "Item lines (detail)"
   },
   {
    "fieldname": "items",
    "fieldtype": "Table",
    "label": "Item Lines",
    "options": "WMS Transfer Order Item"
+  },
+  {
+   "fieldname": "connections_tab",
+   "fieldtype": "Tab Break",
+   "label": "Connections",
+   "show_dashboard": 1
+  },
+  {
+   "fieldname": "wms_connections_section",
+   "fieldtype": "Section Break",
+   "label": "Related documents"
+  },
+  {
+   "fieldname": "more_info_tab",
+   "fieldtype": "Tab Break",
+   "label": "More"
   },
   {
    "fieldname": "remarks",
@@ -121,8 +182,14 @@
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "is_submittable": 1,
- "links": [],
- "modified": "2026-02-04 11:16:04.311913",
+ "links": [
+  {
+   "group": "WMS",
+   "link_doctype": "Stock Entry",
+   "link_fieldname": "custom_wms_transfer_order"
+  }
+ ],
+ "modified": "2026-11-05 09:00:02.382259",
  "modified_by": "Administrator",
  "module": "Printechs WMS",
  "name": "WMS Transfer Order",
@@ -130,6 +197,7 @@
  "owner": "Administrator",
  "permissions": [
   {
+   "cancel": 1,
    "create": 1,
    "delete": 1,
    "email": 1,
@@ -139,6 +207,7 @@
    "report": 1,
    "role": "System Manager",
    "share": 1,
+   "submit": 1,
    "write": 1
   }
  ],

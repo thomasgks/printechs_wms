@@ -141,7 +141,14 @@ def _append_note(doc, fieldname: str, msg: str) -> bool:
 # ---------------------------------------------------------------------
 
 @frappe.whitelist()
-def get_asns_for_wms(filters=None, fields=None, include_items: int = 0, item_fields=None):
+def get_asns_for_wms(
+    filters=None,
+    fields=None,
+    include_items: int = 0,
+    item_fields=None,
+    exclude_completed: int = 1,
+    include_completed: int = 0,
+):
     """
     Return list of submitted WMS ASNs for sync.
 
@@ -150,11 +157,26 @@ def get_asns_for_wms(filters=None, fields=None, include_items: int = 0, item_fie
       fields: optional list/tuple or JSON string list to override (still filtered by meta)
       include_items: 0/1 - if 1, embed items list per ASN (slower)
       item_fields: override fields for items (list or JSON string list)
+      exclude_completed: default 1 — omit Completed/Cancelled ASN status
+      include_completed: when 1, include terminal ASNs
     """
+    from printechs_wms.api.sync_pull_filters import (
+        ASN_TERMINAL_STATUSES,
+        apply_docstatus_submitted_only,
+        exclude_terminal_statuses,
+        truthy,
+    )
+
     filters = _parse_json_if_str(filters, {}) or {}
 
-    # IMPORTANT: only submitted
-    filters["docstatus"] = 1
+    apply_docstatus_submitted_only(filters)
+    exclude_terminal_statuses(
+        filters,
+        doctype="WMS ASN",
+        terminal_statuses=ASN_TERMINAL_STATUSES,
+        exclude_completed=truthy(exclude_completed),
+        include_completed=truthy(include_completed),
+    )
 
     wanted = [
         "name",
@@ -164,7 +186,11 @@ def get_asns_for_wms(filters=None, fields=None, include_items: int = 0, item_fie
         "posting_date",
         "expected_arrival",
         "shipment_date",
+        "shipment_number",
+        "creation",
         "modified",
+        "wms_created_on",
+        "wms_modified_on",
         "shipment_type",
         "airway_bill",
         "default_receiving_warehouse",
@@ -394,15 +420,27 @@ def update_asn_wms_status(asn_name=None, status=None, wms_status=None, wms_refer
 # ---------------------------------------------------------------------
 
 @frappe.whitelist()
-def get_tos_for_wms(filters=None):
+def get_tos_for_wms(filters=None, exclude_completed: int = 1, include_completed: int = 0):
     """
     Return list of SUBMITTED WMS Transfer Orders with items for WMS sync
     """
+    from printechs_wms.api.sync_pull_filters import (
+        TO_TERMINAL_STATUSES,
+        apply_docstatus_submitted_only,
+        exclude_terminal_statuses,
+        truthy,
+    )
 
     filters = _parse_json_if_str(filters, {}) or {}
 
-    # ✅ only submitted TO
-    filters["docstatus"] = 1
+    apply_docstatus_submitted_only(filters)
+    exclude_terminal_statuses(
+        filters,
+        doctype="WMS Transfer Order",
+        terminal_statuses=TO_TERMINAL_STATUSES,
+        exclude_completed=truthy(exclude_completed),
+        include_completed=truthy(include_completed),
+    )
 
     # ---------------------------------------------------
     # HEADER
@@ -417,7 +455,10 @@ def get_tos_for_wms(filters=None):
         "to_warehouse",
         "status",
         "required_date",
+        "creation",
         "modified",
+        "wms_created_on",
+        "wms_modified_on",
         "docstatus",
     ]
 
@@ -503,7 +544,13 @@ def get_transfer_order_detail(to_name: str) -> dict:
 
     header = {
         "to_name": doc.name,
+        "to_title": _get(doc, "to_title"),
+        "asn": _get(doc, "asn"),
         "docstatus": cint(doc.docstatus),
+        "creation": _get(doc, "creation"),
+        "modified": _get(doc, "modified"),
+        "wms_created_on": _get(doc, "wms_created_on"),
+        "wms_modified_on": _get(doc, "wms_modified_on"),
         "status": _get(doc, "status"),
         "company": _get(doc, "company"),
         "posting_date": _get(doc, "posting_date"),

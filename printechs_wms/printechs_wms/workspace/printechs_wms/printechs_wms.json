@@ -1,0 +1,407 @@
+{
+ "app": "printechs_wms",
+ "charts": [],
+ "content": "[{\"id\": \"wms-header\", \"type\": \"header\", \"data\": {\"text\": \"<span class=\\\"h4\\\">Printechs WMS</span>\", \"col\": 12}}, {\"id\": \"wms-spacer-1\", \"type\": \"spacer\", \"data\": {\"col\": 12}}, {\"id\": \"wms-sh-header\", \"type\": \"header\", \"data\": {\"text\": \"<span class=\\\"h4\\\"><b>Quick access</b></span>\", \"col\": 12}}, {\"id\": \"wms-sc-oi6m877ibl\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"oi6m877ibl\", \"col\": 3}}, {\"id\": \"wms-sc-oi69mfd2ct\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"oi69mfd2ct\", \"col\": 3}}, {\"id\": \"wms-sc-oi61am19g5\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"oi61am19g5\", \"col\": 3}}, {\"id\": \"wms-sc-oi6t9rgck4\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"oi6t9rgck4\", \"col\": 3}}, {\"id\": \"wms-sc-oi6q30v7rf\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"oi6q30v7rf\", \"col\": 3}}, {\"id\": \"wms-sc-oi6km3gl7k\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"oi6km3gl7k\", \"col\": 3}}, {\"id\": \"wms-sc-oi6oue4qr3\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"oi6oue4qr3\", \"col\": 3}}, {\"id\": \"wms-sc-oi6polrbb1\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"oi6polrbb1\", \"col\": 3}}, {\"id\": \"wms-spacer-2\", \"type\": \"spacer\", \"data\": {\"col\": 12}}, {\"id\": \"wms-links-header\", \"type\": \"header\", \"data\": {\"text\": \"<span class=\\\"h4\\\"><b>Modules &amp; reports</b></span>\", \"col\": 12}}, {\"id\": \"wms-card-oi6q8nqftb\", \"type\": \"card\", \"data\": {\"card_name\": \"Dashboard & monitoring\", \"col\": 4}}, {\"id\": \"wms-card-oi6ub7e5h7\", \"type\": \"card\", \"data\": {\"card_name\": \"Master data\", \"col\": 4}}, {\"id\": \"wms-card-oi6gt2ajhk\", \"type\": \"card\", \"data\": {\"card_name\": \"Inbound (ASN)\", \"col\": 4}}, {\"id\": \"wms-card-oi688g202h\", \"type\": \"card\", \"data\": {\"card_name\": \"Inventory\", \"col\": 4}}, {\"id\": \"wms-card-oi6svjt6ep\", \"type\": \"card\", \"data\": {\"card_name\": \"Outbound & transfer\", \"col\": 4}}, {\"id\": \"wms-card-oi6099eg5f\", \"type\": \"card\", \"data\": {\"card_name\": \"Cycle count\", \"col\": 4}}, {\"id\": \"wms-card-oi682orrf6\", \"type\": \"card\", \"data\": {\"card_name\": \"Integration\", \"col\": 4}}, {\"id\": \"wms-card-oi6lj17h2k\", \"type\": \"card\", \"data\": {\"card_name\": \"Reports\", \"col\": 4}}]",
+ "creation": "2026-10-05 19:32:58.834140",
+ "custom_blocks": [],
+ "docstatus": 0,
+ "doctype": "Workspace",
+ "for_user": "",
+ "hide_custom": 0,
+ "icon": "",
+ "idx": 0,
+ "indicator_color": "darkgrey",
+ "is_hidden": 0,
+ "label": "Printechs WMS",
+ "links": [
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Dashboard & monitoring",
+   "link_count": 0,
+   "link_to": "",
+   "link_type": "",
+   "onboard": 0,
+   "type": "Card Break"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "WMS Management Dashboard",
+   "link_count": 0,
+   "link_to": "wms-management-dashboard",
+   "link_type": "Page",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "WMS Dashboard Snapshot",
+   "link_count": 0,
+   "link_to": "WMS Dashboard Snapshot",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "WMS Carton Activity",
+   "link_count": 0,
+   "link_to": "WMS Carton Activity",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "WMS Posting Queue",
+   "link_count": 0,
+   "link_to": "WMS Posting Queue",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Master data",
+   "link_count": 0,
+   "link_to": "",
+   "link_type": "",
+   "onboard": 0,
+   "type": "Card Break"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Warehouse map",
+   "link_count": 0,
+   "link_to": "WMS Warehouse Map",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "WMS Bin Location",
+   "link_count": 0,
+   "link_to": "WMS Bin Location",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "WMS Location Map",
+   "link_count": 0,
+   "link_to": "WMS Location Map",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "WMS Carton",
+   "link_count": 0,
+   "link_to": "WMS Carton",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Inbound (ASN)",
+   "link_count": 0,
+   "link_to": "",
+   "link_type": "",
+   "onboard": 0,
+   "type": "Card Break"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "WMS ASN",
+   "link_count": 0,
+   "link_to": "WMS ASN",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "WMS ASN Receiving Batch",
+   "link_count": 0,
+   "link_to": "WMS ASN Receiving Batch",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Inventory",
+   "link_count": 0,
+   "link_to": "",
+   "link_type": "",
+   "onboard": 0,
+   "type": "Card Break"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "WMS Stock Balance",
+   "link_count": 0,
+   "link_to": "WMS Stock Balance",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "WMS Stock Ledger Entry",
+   "link_count": 0,
+   "link_to": "WMS Stock Ledger Entry",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "WMS Relocation Session",
+   "link_count": 0,
+   "link_to": "WMS Relocation Session",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Outbound & transfer",
+   "link_count": 0,
+   "link_to": "",
+   "link_type": "",
+   "onboard": 0,
+   "type": "Card Break"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "WMS Transfer Order",
+   "link_count": 0,
+   "link_to": "WMS Transfer Order",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Cycle count",
+   "link_count": 0,
+   "link_to": "",
+   "link_type": "",
+   "onboard": 0,
+   "type": "Card Break"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "WMS Cycle Count Batch",
+   "link_count": 0,
+   "link_to": "WMS Cycle Count Batch",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "WMS Cycle Count Task",
+   "link_count": 0,
+   "link_to": "WMS Cycle Count Task",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Integration",
+   "link_count": 0,
+   "link_to": "",
+   "link_type": "",
+   "onboard": 0,
+   "type": "Card Break"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "WMS Integration Settings",
+   "link_count": 0,
+   "link_to": "WMS Integration Settings",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "WMS Integration Event Log",
+   "link_count": 0,
+   "link_to": "WMS Integration Event Log",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Reports",
+   "link_count": 0,
+   "link_to": "",
+   "link_type": "",
+   "onboard": 0,
+   "type": "Card Break"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "WMS Stock Balance Report",
+   "link_count": 0,
+   "link_to": "WMS Stock Balance Report",
+   "link_type": "Report",
+   "onboard": 0,
+   "report_ref_doctype": "WMS Stock Balance",
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "WMS Stock Movement Report",
+   "link_count": 0,
+   "link_to": "WMS Stock Movement Report",
+   "link_type": "Report",
+   "onboard": 0,
+   "report_ref_doctype": "WMS Stock Ledger Entry",
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "WMS Stock Ledger Entry",
+   "link_count": 0,
+   "link_to": "WMS Stock Ledger Entry",
+   "link_type": "Report",
+   "onboard": 0,
+   "report_ref_doctype": "WMS Stock Ledger Entry",
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "WMS vs ERP Stock Variance",
+   "link_count": 0,
+   "link_to": "WMS vs ERP Stock Variance",
+   "link_type": "Report",
+   "onboard": 0,
+   "report_ref_doctype": "WMS Stock Balance",
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "WMS Cycle Count Scan Report",
+   "link_count": 0,
+   "link_to": "WMS Cycle Count Scan Report",
+   "link_type": "Report",
+   "onboard": 0,
+   "report_ref_doctype": "WMS Cycle Count Task",
+   "type": "Link"
+  }
+ ],
+ "modified": "2026-10-27 14:24:04.251472",
+ "modified_by": "Administrator",
+ "module": "Printechs WMS",
+ "name": "Printechs WMS",
+ "number_cards": [],
+ "owner": "Administrator",
+ "parent_page": "",
+ "public": 1,
+ "quick_lists": [],
+ "roles": [],
+ "sequence_id": 1.0,
+ "shortcuts": [
+  {
+   "color": "Blue",
+   "doc_view": "",
+   "icon": "dashboard",
+   "label": "WMS Dashboard",
+   "link_to": "wms-management-dashboard",
+   "type": "Page"
+  },
+  {
+   "color": "Green",
+   "doc_view": "List",
+   "label": "Stock Balance",
+   "link_to": "WMS Stock Balance",
+   "type": "DocType"
+  },
+  {
+   "color": "Grey",
+   "doc_view": "List",
+   "label": "Stock Ledger",
+   "link_to": "WMS Stock Ledger Entry",
+   "type": "DocType"
+  },
+  {
+   "color": "Orange",
+   "doc_view": "List",
+   "label": "WMS ASN",
+   "link_to": "WMS ASN",
+   "type": "DocType"
+  },
+  {
+   "color": "Grey",
+   "doc_view": "List",
+   "label": "Transfer Order",
+   "link_to": "WMS Transfer Order",
+   "type": "DocType"
+  },
+  {
+   "color": "Grey",
+   "doc_view": "List",
+   "label": "Cycle Count Batch",
+   "link_to": "WMS Cycle Count Batch",
+   "type": "DocType"
+  },
+  {
+   "color": "Red",
+   "doc_view": "",
+   "label": "WMS vs ERP Variance",
+   "link_to": "WMS vs ERP Stock Variance",
+   "report_ref_doctype": "WMS Stock Balance",
+   "type": "Report"
+  },
+  {
+   "color": "Grey",
+   "doc_view": "List",
+   "icon": "setting",
+   "label": "Integration Settings",
+   "link_to": "WMS Integration Settings",
+   "type": "DocType"
+  }
+ ],
+ "title": "Printechs WMS",
+ "type": "Workspace"
+}

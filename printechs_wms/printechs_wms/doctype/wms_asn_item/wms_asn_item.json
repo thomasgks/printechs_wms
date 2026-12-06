@@ -11,6 +11,7 @@
   "po_item_reference",
   "shipped_qty",
   "received_qty",
+  "posted_qty",
   "unit_cost",
   "extended_cost",
   "uom",
@@ -57,6 +58,15 @@
    "in_list_view": 1,
    "label": "Recvd Qty",
    "precision": 0
+  },
+  {
+   "default": "0",
+   "fieldname": "posted_qty",
+   "fieldtype": "Float",
+   "in_list_view": 1,
+   "label": "Posted Qty",
+   "precision": 0,
+   "read_only": 1
   },
   {
    "default": "0",

@@ -20,7 +20,7 @@
    "fieldtype": "Select",
    "in_list_view": 1,
    "label": "Source Type",
-   "options": "ASN\nTransfer",
+   "options": "ASN\nTransfer\nMR Dispatch",
    "reqd": 1
   },
   {

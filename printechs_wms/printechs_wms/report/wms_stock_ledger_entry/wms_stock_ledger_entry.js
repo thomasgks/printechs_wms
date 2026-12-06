@@ -1,7 +1,31 @@
 /* eslint-disable */
 
+function wms_sle_format_qty_change(value, data) {
+  const n = parseFloat(data && data.qty_change) || parseFloat(value) || 0;
+  if (n > 0) {
+    return `<span class="wms-sle-qty-plus">+${frappe.format(n, { fieldtype: "Float", precision: 0 })}</span>`;
+  }
+  if (n < 0) {
+    return `<span class="wms-sle-qty-minus">${frappe.format(n, { fieldtype: "Float", precision: 0 })}</span>`;
+  }
+  return frappe.format(0, { fieldtype: "Float", precision: 0 });
+}
+
+function wms_sle_format_event(value) {
+  const evt = (value || "").toString();
+  const key = evt.toLowerCase().replace(/\s+/g, "");
+  return `<span class="wms-sle-event-pill event-${frappe.utils.escape_html(key)}">${frappe.utils.escape_html(evt)}</span>`;
+}
+
 frappe.query_reports["WMS Stock Ledger Entry"] = {
   filters: [
+    {
+      fieldname: "company",
+      label: __("Company"),
+      fieldtype: "Link",
+      options: "Company",
+      default: frappe.defaults.get_user_default("Company"),
+    },
     {
       fieldname: "item_code",
       label: __("Item Code"),
@@ -52,13 +76,28 @@ frappe.query_reports["WMS Stock Ledger Entry"] = {
   ],
 
   onload: function (report) {
-    // apply once when report loads
+    frappe.require("/assets/printechs_wms/css/wms_stock_ledger_entry.css");
     apply_rules(false, report);
+    if (report.page && report.page.wrapper) {
+      report.page.wrapper.addClass("wms-sle-report");
+    }
   },
 
   refresh: function (report) {
-    // IMPORTANT: filters area gets re-rendered, so apply again
     apply_rules(false, report);
+  },
+
+  formatter: function (value, row, column, data, default_formatter) {
+    if (column.fieldname === "qty_change") {
+      return wms_sle_format_qty_change(value, data);
+    }
+    if (column.fieldname === "event_type") {
+      return wms_sle_format_event(value);
+    }
+    if (column.fieldname === "qty_after") {
+      return `<span class="wms-sle-qty-after">${default_formatter(value, row, column, data)}</span>`;
+    }
+    return default_formatter(value, row, column, data);
   },
 };
 
