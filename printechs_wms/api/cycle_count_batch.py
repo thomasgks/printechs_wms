@@ -8,7 +8,7 @@ APIs included:
 2) load_actual_stock_preview(batch_name)        -> compute system_qty/delta + fill Batch Summary
 3) export_opening_valuation_template(batch_name)-> export item-level verification Excel for finance
 4) upload_opening_valuation_file(...)           -> read excel + create Stock Reconciliation (adjustment)
-5) confirm_and_post_batch(...)                  -> update WMS Stock Balance + link uploaded SR
+5) confirm_and_post_batch(...)                  -> update WMS Stock Balance; auto SR when ERP qty ≠ WMS total
 6) get_cycle_count_batches_for_wms(...)         -> list batches for Desktop master list
 7) get_cycle_count_batch_detail_for_wms(...)    -> batch header + tasks for Desktop detail
 8) get_cycle_count_task_detail_for_wms(...)     -> task header + result lines for Desktop drill-down
@@ -446,11 +446,102 @@ def _default_valuation_rate(item_code: str, warehouse: str, previous_qty: float)
 
 
 def _normalize_count_mode(mode: str | None) -> str:
-    """Reconciliation = replace location truth. Adhoc Add = discover extra stock in new carton."""
+    """Reconciliation = absolute counted qty per carton. Adhoc Add = add counted_qty to current WMS qty."""
     m = cstr(mode).strip().lower().replace(" ", "_").replace("-", "_")
     if m in ("adhoc", "adhoc_add", "add", "additional", "add_stock", "adhocadd"):
         return "adhoc_add"
     return "reconciliation"
+
+
+def _wms_qty_for_count_key(
+    *,
+    company: str,
+    warehouse: str,
+    item_code: str,
+    location: str,
+    carton: str,
+    balance_index: dict | None = None,
+) -> float:
+    """Current WMS Stock Balance qty for one item/location/carton."""
+    carton_key = cstr(carton or "").strip()
+    if balance_index is not None:
+        key = (item_code, location, carton_key)
+        row = balance_index.get(key)
+        if row is not None:
+            return flt(row.get("qty"))
+    filters = {
+        "company": company,
+        "warehouse": warehouse,
+        "item_code": item_code,
+        "location": location,
+    }
+    if _meta_has(STOCK_BAL_DT, "carton"):
+        filters["carton"] = carton_key or ""
+    rows = frappe.get_all(
+        STOCK_BAL_DT,
+        filters=filters,
+        fields=["qty"],
+        limit_page_length=20,
+    )
+    return sum(flt(r.get("qty")) for r in rows)
+
+
+def _line_qty_add_from_row(row: dict) -> float:
+    for key in ("qty_add", "add_qty", "increment_qty", "qty_increment"):
+        val = row.get(key)
+        if val is not None and cstr(val).strip() != "":
+            return max(0.0, _safe_float(val))
+    return 0.0
+
+
+def _line_count_as_total(row: dict) -> bool:
+    return cint(row.get("count_as_total") or row.get("is_total") or row.get("absolute_qty")) == 1
+
+
+def _effective_counted_qty_for_line(
+    row: dict,
+    *,
+    task_mode: str,
+    company: str | None = None,
+    warehouse: str | None = None,
+    has_carton_id: bool = True,
+    balance_index: dict | None = None,
+) -> float:
+    """
+    Reconciliation: counted_qty is the new absolute qty for the carton/bin.
+    Adhoc Add: counted_qty (or qty_add) is added to current WMS qty unless count_as_total=1.
+    """
+    item_code = cstr(row.get("item_code")).strip()
+    location = cstr(row.get("bin_location")).strip()
+    if not item_code or not location:
+        return _safe_float(row.get("counted_qty"))
+
+    carton = ""
+    if has_carton_id:
+        carton = cstr(row.get("carton_id") or "").strip()
+
+    counted = _safe_float(row.get("counted_qty"))
+    qty_add = _line_qty_add_from_row(row)
+    increment = qty_add if qty_add > 0 else counted
+
+    if _normalize_count_mode(task_mode) != "adhoc_add":
+        return counted
+
+    if _line_count_as_total(row):
+        return counted if qty_add <= 0 else qty_add
+
+    if not company or not warehouse:
+        return increment
+
+    base = _wms_qty_for_count_key(
+        company=company,
+        warehouse=warehouse,
+        item_code=item_code,
+        location=location,
+        carton=carton,
+        balance_index=balance_index,
+    )
+    return flt(base) + flt(increment)
 
 
 def _aggregate_item_totals_from_batch(batch_name: str) -> dict[str, dict]:
@@ -613,8 +704,17 @@ def _batch_preview_loaded(batch_name: str) -> bool:
     return False
 
 
-def _build_wms_count_map(res_rows, has_carton_id: bool) -> dict[tuple, float]:
-    """One counted qty per (item, location, carton); latest result row wins."""
+def _build_wms_count_map(
+    res_rows,
+    has_carton_id: bool,
+    *,
+    task_modes: dict | None = None,
+    company: str | None = None,
+    warehouse: str | None = None,
+    balance_index: dict | None = None,
+) -> dict[tuple, float]:
+    """One target WMS qty per (item, location, carton); latest result row wins."""
+    task_modes = task_modes or {}
     grouped: dict[tuple, dict] = {}
     for r in res_rows:
         item_code = (r.get("item_code") or "").strip()
@@ -624,7 +724,16 @@ def _build_wms_count_map(res_rows, has_carton_id: bool) -> dict[tuple, float]:
         carton = ((r.get("carton_id") if has_carton_id else None) or "").strip()
         key = (item_code, location, carton)
         rname = _row_name(r.get("name"))
-        qty = _safe_float(r.get("counted_qty"))
+        parent = cstr(r.get("parent")).strip()
+        mode = task_modes.get(parent, "reconciliation")
+        qty = _effective_counted_qty_for_line(
+            r,
+            task_mode=mode,
+            company=company,
+            warehouse=warehouse,
+            has_carton_id=has_carton_id,
+            balance_index=balance_index,
+        )
         if key not in grouped or _is_later_row_name(rname, grouped[key].get("name")):
             grouped[key] = {"qty": qty, "name": rname}
     return {k: v["qty"] for k, v in grouped.items()}
@@ -1093,6 +1202,9 @@ def sync_task_capture_only(payload: dict | None = None):
                     continue
                 row_bin = row.get("bin_location") or bin_location
                 counted_qty = _safe_float(row.get("counted_qty") or row.get("qty") or row.get("counted") or 0)
+                qty_add = _line_qty_add_from_row(row)
+                if count_mode == "adhoc_add" and qty_add > 0:
+                    counted_qty = qty_add
                 carton_id_val = _extract_carton_id(row)
 
                 if result_has_carton and (not carton_is_link) and carton_reqd:
@@ -1151,6 +1263,9 @@ def sync_task_capture_only(payload: dict | None = None):
                     continue
                 row_bin = row.get("bin_location") or bin_location
                 counted_qty = _safe_float(row.get("counted_qty") or row.get("qty") or row.get("counted") or 0)
+                qty_add = _line_qty_add_from_row(row)
+                if count_mode == "adhoc_add" and qty_add > 0:
+                    counted_qty = qty_add
                 carton_id_val = _extract_carton_id(row)
 
                 if result_has_carton and (not carton_is_link) and carton_reqd:
@@ -1192,6 +1307,12 @@ def sync_task_capture_only(payload: dict | None = None):
         "batch": batch_name,
         "count_mode": count_mode,
         "updated_lines": updated_lines,
+        "adhoc_qty_rule": (
+            "Adhoc Add: counted_qty or qty_add is ADDED to current WMS carton qty on post. "
+            "Use count_as_total=1 for absolute qty in adhoc mode."
+            if count_mode == "adhoc_add"
+            else "Reconciliation: counted_qty is the absolute new qty for the carton/bin."
+        ),
     }
     if _meta_has(TASK_DT, "counted_by"):
         resp["counted_by"] = audit_saved.get("counted_by", frappe.db.get_value(TASK_DT, doc.name, "counted_by"))
@@ -1248,19 +1369,34 @@ def load_actual_stock_preview(batch_name: str):
         limit_page_length=200000,
     )
 
+    task_modes: dict[str, str] = {}
+    if _meta_has(TASK_DT, "count_mode"):
+        for t in frappe.get_all(TASK_DT, filters={"name": ["in", task_names]}, fields=["name", "count_mode"]):
+            task_modes[t.name] = _normalize_count_mode(t.get("count_mode"))
+
     def _k(r):
         if result_has_carton:
             return (r["item_code"], r["bin_location"], (r.get("carton_id") or ""))
         return (r["item_code"], r["bin_location"])
 
-    # One counted_qty per key -> keep latest row by name (prevents triple totals)
+    # One line per key -> keep latest row by name (prevents triple totals)
     grouped = {}
     for r in res_rows:
         key = _k(r)
-        q = _safe_float(r.get("counted_qty"))
         rname = _row_name(r.get("name"))
+        parent = cstr(r.get("parent")).strip()
+        mode = task_modes.get(parent, "reconciliation")
+        raw = _safe_float(r.get("counted_qty"))
+        qty_add = _line_qty_add_from_row(r)
+        increment = qty_add if qty_add > 0 else raw
         if key not in grouped or _is_later_row_name(rname, grouped[key].get("name")):
-            grouped[key] = {"counted": q, "name": rname}
+            grouped[key] = {
+                "counted": raw,
+                "increment": increment,
+                "mode": mode,
+                "row": r,
+                "name": rname,
+            }
 
     b.set("summary", [])
     system_map = {}
@@ -1289,8 +1425,15 @@ def load_actual_stock_preview(batch_name: str):
         )[0][0] or 0
 
         system_qty = float(system_qty)
-        counted = float(agg["counted"])
-        delta = counted - system_qty
+        mode = agg.get("mode") or "reconciliation"
+        row = agg.get("row") or {}
+        if mode == "adhoc_add" and not _line_count_as_total(row):
+            increment = flt(agg.get("increment"))
+            counted = system_qty + increment
+            delta = increment
+        else:
+            counted = float(agg["counted"])
+            delta = counted - system_qty
 
         system_map[key] = system_qty
 
@@ -1314,8 +1457,15 @@ def load_actual_stock_preview(batch_name: str):
     for r in res_rows:
         key = _k(r)
         sys_qty = float(system_map.get(key, 0.0))
-        counted = _safe_float(r.get("counted_qty"))
-        delta = counted - sys_qty
+        parent = cstr(r.get("parent")).strip()
+        mode = task_modes.get(parent, "reconciliation")
+        raw = _safe_float(r.get("counted_qty"))
+        qty_add = _line_qty_add_from_row(r)
+        increment = qty_add if qty_add > 0 else raw
+        if mode == "adhoc_add" and not _line_count_as_total(r):
+            delta = increment
+        else:
+            delta = raw - sys_qty
         has_disc = 1 if abs(delta) > 0.000001 else 0
 
         frappe.db.set_value(RESULT_DT, r["name"], "system_qty", sys_qty, update_modified=False)
@@ -2052,6 +2202,57 @@ def get_cycle_count_stock_sync(batch_name: str):
         ],
         "balances": balances,
         "cleared_cartons": cleared_cartons,
+    }
+
+
+@frappe.whitelist()
+def get_cycle_count_carton_balance(
+    item_code=None,
+    warehouse=None,
+    company=None,
+    bin_location=None,
+    carton_id=None,
+):
+    """
+    Mobile: read current WMS qty for one carton before Adhoc Add (+1) entry.
+
+    Returns wms_qty, erp_available (warehouse Bin), and count_mode_hint for UX.
+    """
+    item_code = cstr(item_code).strip()
+    bin_location = cstr(bin_location).strip()
+    carton_id = cstr(carton_id or "").strip()
+    if not item_code:
+        frappe.throw(_("item_code is required"))
+    if not bin_location:
+        frappe.throw(_("bin_location is required"))
+
+    company = (company or frappe.defaults.get_user_default("Company") or "").strip()
+    warehouse = _normalize_stock_balance_warehouse(warehouse)
+    if not warehouse:
+        frappe.throw(_("warehouse is required"))
+
+    wms_qty = _wms_qty_for_count_key(
+        company=company,
+        warehouse=warehouse,
+        item_code=item_code,
+        location=bin_location,
+        carton=carton_id,
+    )
+    erp_available = flt(_get_erp_bin_qty(item_code, warehouse))
+
+    return {
+        "ok": True,
+        "item_code": item_code,
+        "warehouse": warehouse,
+        "company": company,
+        "bin_location": bin_location,
+        "carton_id": carton_id,
+        "wms_qty": wms_qty,
+        "erp_available": erp_available,
+        "count_mode_hint": {
+            "adhoc_add": "Send count_mode adhoc_add with counted_qty or qty_add = units to ADD.",
+            "reconciliation": "Send count_mode reconciliation with counted_qty = absolute total in carton.",
+        },
     }
 
 

@@ -182,6 +182,7 @@ doctype_js = {
   "WMS Transfer Order": "public/js/wms_transfer_order.js",
   "WMS Integration Settings": "public/js/wms_integration_settings.js",
   "WMS Stock Ledger Entry": "public/js/wms_stock_ledger_entry.js",
+  # WMS Cycle Count Batch: desk buttons via Client Script "WMS Cycle Count Batch" (synced from public/js).
 }
 
 doctype_list_js = {
