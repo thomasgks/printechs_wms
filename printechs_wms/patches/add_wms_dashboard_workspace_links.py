@@ -66,9 +66,13 @@ def execute():
 
 	for ws_name in workspaces:
 		ws = frappe.get_doc("Workspace", ws_name)
-		ws.public = 1
+		changed = False
+
+		if not ws.public:
+			ws.public = 1
+			changed = True
+
 		existing = {(s.type, s.link_to) for s in (ws.shortcuts or [])}
-		added_names = []
 
 		for spec in NEW_SHORTCUTS:
 			key = (spec["type"], spec["link_to"])
@@ -76,8 +80,10 @@ def execute():
 				continue
 			ws.append("shortcuts", spec)
 			existing.add(key)
+			changed = True
 
-		if ws.is_dirty():
+		# Frappe's Document has no is_dirty(); track changes explicitly.
+		if changed:
 			ws.save(ignore_permissions=True)
 
 	frappe.db.commit()
